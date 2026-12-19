@@ -1,0 +1,7 @@
+{
+  "merge": "user",
+  "maxActiveTurns": 1,
+  "keepGoing": true,
+  "stallTriage": "auto-open",
+  "board": {"wake": ["mention"]}
+}

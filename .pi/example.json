@@ -1,0 +1,9 @@
+{
+  "id":"local-check",
+  "goal":"Create a Python 3.11 command line program double.py which prints twice the supplied integer. No packages. Verify with python -m unittest and a negative input.",
+  "members":[
+    {"id":"builder","role":"worker","workspace":"worktree","brief":"Own double.py only. Test python double.py 4 for 8. Commit, rebase, retest, push to team and prove ancestry. Send LANDED with SHA to coordinator and verifier, or BLOCKED to coordinator."},
+    {"id":"qa","role":"worker","workspace":"worktree","brief":"Own test_double.py only. Test zero and positive inputs via subprocess. Coordinate interface with builder. Rebase on landed implementation before python -m unittest. Land, prove ancestry and notify coordinator and verifier with SHA, or report BLOCKED."},
+    {"id":"verifier","role":"verifier","workspace":"readonly","brief":"Wait for both files at the team tip. Run python -m unittest and python double.py -7 (expect -14). Send failures to owner and coordinator. Only PASS with exact tested team SHA is a result to coordinator."}
+  ]
+}

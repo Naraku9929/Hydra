@@ -1,0 +1,333 @@
+[
+  {
+    "name": "UE 5.9 migration",
+    "guide": null,
+    "questions": [
+      {
+        "id": "1.1",
+        "q": "A legacy Cascade effect uses UGameplayStatics::SpawnEmitterAtLocation. Which library does the 5.9 deprecation message direct you to?",
+        "options": [
+          "UNiagaraFunctionLibrary",
+          "UCascadeFunctionLibrary",
+          "UKismetRenderingLibrary"
+        ],
+        "key": "B",
+        "header": "Kismet/GameplayStatics.h",
+        "start": 1536,
+        "end": 1542,
+        "anchor": "UCascadeFunctionLibrary"
+      },
+      {
+        "id": "1.2",
+        "q": "A plugin upgrades from ScanPathForPrimaryAssets with a single path. Which replacement matches the 5.9 migration advice?",
+        "options": [
+          "ScanPathsForPrimaryAssets with {Path} and InputInfo",
+          "ScanPathForPrimaryAssets with bIsEditorOnly set",
+          "ScanPrimaryAssetPaths with a soft class path"
+        ],
+        "key": "A",
+        "header": "Engine/AssetManager.h",
+        "start": 145,
+        "end": 156,
+        "anchor": "InputInfo"
+      },
+      {
+        "id": "1.3",
+        "q": "InputInfo is null and the primary asset type has never been registered. What does the current scan API promise?",
+        "options": [
+          "Registers the type implicitly",
+          "Always scans asynchronously",
+          "Exits without scanning and returns zero"
+        ],
+        "key": "C",
+        "header": "Engine/AssetManager.h",
+        "start": 145,
+        "end": 151,
+        "anchor": "registered"
+      },
+      {
+        "id": "1.4",
+        "q": "In the overload taking InputInfo, what happens by default if the force-scan flag is omitted for a registered type?",
+        "options": [
+          "Waits for the registry scan",
+          "Forces a synchronous disk scan",
+          "Skips this type"
+        ],
+        "key": "B",
+        "header": "Engine/AssetManager.h",
+        "start": 145,
+        "end": 151,
+        "anchor": "bForceSynchronousScan"
+      }
+    ]
+  },
+  {
+    "name": "Collision and pickups",
+    "guide": [
+      "UE5_Build_Your_First_3D_Game_Student_Guide.pdf",
+      9,
+      15
+    ],
+    "questions": [
+      {
+        "id": "2.1",
+        "q": "A pit trigger has overlap events on. The player capsule has them off. Their channels permit overlap. What change is required for normal BeginOverlap events?",
+        "options": [
+          "Enable overlap events on the capsule too",
+          "Disable overlap events on the trigger",
+          "Only make the pit visible"
+        ],
+        "key": "A",
+        "header": "Components/PrimitiveComponent.h",
+        "start": 408,
+        "end": 419,
+        "anchor": "Both components"
+      },
+      {
+        "id": "2.2",
+        "q": "Which collision mode supports sweeps and overlaps but excludes rigid body simulation?",
+        "options": [
+          "PhysicsOnly",
+          "QueryAndPhysics",
+          "QueryOnly"
+        ],
+        "key": "C",
+        "header": "Engine/EngineTypes.h",
+        "start": 1816,
+        "end": 1823,
+        "anchor": "QueryOnly"
+      },
+      {
+        "id": "2.3",
+        "q": "A physics prop simulates but is invisible to raycasts because it uses PhysicsOnly. Which mode supports both?",
+        "options": [
+          "NoCollision",
+          "QueryAndPhysics",
+          "QueryOnly"
+        ],
+        "key": "B",
+        "header": "Engine/EngineTypes.h",
+        "start": 1816,
+        "end": 1823,
+        "anchor": "PhysicsOnly"
+      },
+      {
+        "id": "2.4",
+        "q": "A temporary pickup already has a destruction timer. What does calling SetLifeSpan(0) do?",
+        "options": [
+          "Clears the lifespan timer",
+          "Destroys it immediately",
+          "Restarts the original countdown"
+        ],
+        "key": "A",
+        "header": "GameFramework/Actor.h",
+        "start": 2305,
+        "end": 2308,
+        "anchor": "lifespan"
+      }
+    ]
+  },
+  {
+    "name": "NPC pursuit",
+    "guide": [
+      "UE_Fast_Track_Workshop_Four.pdf",
+      3,
+      12
+    ],
+    "questions": [
+      {
+        "id": "3.1",
+        "q": "Which AAIController request continuously updates its destination when the target moves?",
+        "options": [
+          "MoveToLocation with a copied position",
+          "StopMovement",
+          "MoveToActor"
+        ],
+        "key": "C",
+        "header": "AIController.h",
+        "start": 163,
+        "end": 176,
+        "anchor": "MoveToActor"
+      },
+      {
+        "id": "3.2",
+        "q": "What does bStopOnOverlap add to the acceptance radius according to the API comment?",
+        "options": [
+          "The pawn radius",
+          "A fixed 100 cm",
+          "The current camera distance"
+        ],
+        "key": "A",
+        "header": "AIController.h",
+        "start": 163,
+        "end": 176,
+        "anchor": "bStopOnOverlap"
+      },
+      {
+        "id": "3.3",
+        "q": "Which flag should be false to reject incomplete paths if a goal cannot be reached?",
+        "options": [
+          "bCanStrafe",
+          "bAllowPartialPath",
+          "bStopOnOverlap"
+        ],
+        "key": "B",
+        "header": "AIController.h",
+        "start": 163,
+        "end": 176,
+        "anchor": "bAllowPartialPath"
+      },
+      {
+        "id": "3.4",
+        "q": "Only human-controlled pawns, including remote clients, may take an item. Which pawn predicate directly tests this?",
+        "options": [
+          "IsLocallyControlled",
+          "HasAuthority",
+          "IsPlayerControlled"
+        ],
+        "key": "C",
+        "header": "GameFramework/Pawn.h",
+        "start": 437,
+        "end": 439,
+        "anchor": "IsPlayerControlled"
+      }
+    ]
+  },
+  {
+    "name": "HUD and feedback",
+    "guide": [
+      "UE5_Polish_and_Publish_Your_Game_Lesson_Plan.pdf",
+      5,
+      6
+    ],
+    "questions": [
+      {
+        "id": "4.1",
+        "q": "A split-screen HUD belongs only to the owning local player's part of the display. Which method fits?",
+        "options": [
+          "AddToViewport",
+          "AddToPlayerScreen",
+          "SetFocus"
+        ],
+        "key": "B",
+        "header": "UserWidget.h",
+        "start": 342,
+        "end": 352,
+        "anchor": "AddToPlayerScreen"
+      },
+      {
+        "id": "4.2",
+        "q": "Two widgets on the same player screen overlap. Which ZOrder puts the new widget above one at ZOrder 4?",
+        "options": [
+          "3",
+          "0",
+          "5"
+        ],
+        "key": "C",
+        "header": "UserWidget.h",
+        "start": 342,
+        "end": 352,
+        "anchor": "ZOrder"
+      },
+      {
+        "id": "4.3",
+        "q": "A health bar has 45 of 60 HP. Which normalised value should be passed to SetPercent?",
+        "options": [
+          "0.75",
+          "45",
+          "75"
+        ],
+        "key": "A",
+        "header": "ProgressBar.h",
+        "start": 33,
+        "end": 35,
+        "anchor": "0..1"
+      },
+      {
+        "id": "4.4",
+        "q": "A HUD uses the deprecated UUserWidget::GetIsVisible. What replacement does its annotation name?",
+        "options": [
+          "GetOwningPlayer",
+          "IsInViewport",
+          "IsEnabled"
+        ],
+        "key": "B",
+        "header": "UserWidget.h",
+        "start": 390,
+        "end": 395,
+        "anchor": "IsInViewport"
+      }
+    ]
+  },
+  {
+    "name": "Animation and rendering",
+    "guide": [
+      "UE5_Animation_Field_Guide.pdf",
+      38,
+      40
+    ],
+    "questions": [
+      {
+        "id": "5.1",
+        "q": "Which query requires a specified montage to be active AND playing?",
+        "options": [
+          "Montage_IsActive",
+          "Montage_Stop",
+          "Montage_IsPlaying"
+        ],
+        "key": "C",
+        "header": "Animation/AnimInstance.h",
+        "start": 685,
+        "end": 693,
+        "anchor": "Montage_IsPlaying"
+      },
+      {
+        "id": "5.2",
+        "q": "What does Montage_IsPlaying(nullptr) check?",
+        "options": [
+          "Whether any montage is active and playing",
+          "Only the last selected montage",
+          "Always false"
+        ],
+        "key": "A",
+        "header": "Animation/AnimInstance.h",
+        "start": 685,
+        "end": 693,
+        "anchor": "Montage_IsPlaying"
+      },
+      {
+        "id": "5.3",
+        "q": "Which ELumenRayLightingModeOverride evaluates hit lighting for reflections while retaining the surface cache for GI?",
+        "options": [
+          "SurfaceCache",
+          "HitLightingForReflections",
+          "HitLighting"
+        ],
+        "key": "B",
+        "header": "Engine/Scene.h",
+        "start": 105,
+        "end": 115,
+        "anchor": "HitLightingForReflections"
+      },
+      {
+        "id": "5.4",
+        "q": "Of these modes which is documented as best for GI and reflection performance?",
+        "options": [
+          "HitLightingForReflections",
+          "HitLighting",
+          "SurfaceCache"
+        ],
+        "key": "C",
+        "header": "Engine/Scene.h",
+        "start": 105,
+        "end": 115,
+        "anchor": "SurfaceCache"
+      }
+    ],
+    "extra": [
+      "UE5_Lighting_for_Educators_and_Students.pdf",
+      6,
+      6
+    ]
+  }
+]

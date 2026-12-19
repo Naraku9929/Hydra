@@ -1,1 +1,47 @@
-# Hydra
+# Hydra · Swarmstead on Windows
+
+This branch contains the offline tooling and original pixel-art dashboard. It has no model, executables, npm installation, credentials, saved runs, source project or UE documentation snapshot. The pi-swarm source includes its original Apache 2.0 license. Pixelify Sans is bundled under OFL.txt.
+
+Set UE_SWARM_HOME to the directory of your existing lab with cuda/llama-server.exe, SmolSwarm-9B-Q4_K_M.gguf, pi/node_modules and the pinned pi-swarm extension under pi. Start with Lab.cmd probe or Run swarm test.cmd. The optional source quizzes require an appropriate local Swarmstead/UE59-Documentation.html and engine tree. Use environment overrides for private paths and keep those out of commits.
+
+The kit uses your existing Python 3.11+, Git for Windows, Node 22.19+, Pi 1.10.0, the pinned pi-swarm package and local llama.cpp b13494 installation. No pip packages or downloads are needed. Close other lab sessions before starting. Keep the model, archives, CUDA files and installed npm dependencies where they are.
+
+## Starting the lab
+
+- Double-click **Repair installation.cmd** for offline verification. This checks four original SHA-256 digests, installed paths and versions. It cannot fetch or repair missing files. Restore them from your trusted original media.
+- **Run swarm test.cmd** runs a self-contained timing question. It needs neither the editor nor the game. **Pi - no tools.cmd** starts a chat with built-in tools, MCP, extension discovery and session saving disabled.
+- **Open Pi Swarm.cmd** needs explicit TOOLS confirmation. It prepares a separate Git repository under pi-playground and does not run agents in the toolkit repository. Try `/swarm plan .pi/example.json` and inspect the plan before approval. It proposes a tiny Python task. Use `/swarm stop` to stop a stuck run. Inspect the team branch and tests before merging yourself.
+- `Lab.cmd probe` checks command registration without starting the model or swarm. `Lab.cmd check` reads the configured project and queries loopback MCP discovery. Review reads only the configured C++ excerpt. The unreal mode needs RUN confirmation. Only `Lab.cmd pi-mcp` requests both TOOLS and MCP confirmation for coordinator access. Workers launch with MCP disabled.
+- Open the saved Live.html directly in Edge. Keep the whole run directory together. The feed holds 32 events per chunk. Sealed chunks support replay, the last 1,000 rows are filterable and up to 250 are visible. Click a portrait or walking character to filter. A stopped or blocked run never gets a success label.
+
+## Local settings
+
+Edit lab.json or override its values in the launching environment. Paths resolve relative to the lab directory, except reviewSource which resolves from the configured project directory. The home setting points to installed assets. Run outputs and profiles stay with the scripts.
+
+| Setting | Environment override |
+| --- | --- |
+| home | UE_SWARM_HOME |
+| project | UE_SWARM_PROJECT |
+| reviewSource | UE_SWARM_REVIEW_SOURCE |
+| engine | UE_SWARM_ENGINE |
+| books | UE_BOOKS |
+| engineVersion | UE_SWARM_VERSION |
+| changelist | UE_SWARM_CHANGELIST |
+| mcpPort | UE_SWARM_MCP_PORT |
+| testPrefix | UE_SWARM_TEST_PREFIX |
+| piContext | UE_SWARM_PI_CONTEXT |
+| benchmarkContext | UE_SWARM_BENCH_CONTEXT |
+
+Use SWARM_NO_OPEN=1 to suppress browser launch or SWARM_NO_DASHBOARD=1 for plain timing or review. SWARM_NO_PAUSE=1 suppresses the batch pause for scripted checks. The source-based quiz checks the configured engine version and changelist. Revalidate anchors and keys before changing them. Optional historic PDF background now uses local UTF-8 page exports named like Guide.pdf.p12.txt in the books folder. The runner reports omissions. It never installs a PDF reader or writes to the books folder.
+
+## Coordination
+
+One Pi slot gets 32,768 tokens by default. The project policy admits one active turn including the coordinator. This avoids competing requests and preserves context on a single GPU. The shorter benchmark keeps two independent slots of 4,096 tokens each. Runtime prompts use PI_SWARM_MD. Policy goes into the actual working directory's .pi/swarm.json. The launcher refreshes that file and .pi/example.json from the lab on each tools launch. Edit the lab templates to customise.
+
+Each worker claims a narrow scope, rebases, tests, fast-forwards the local team branch and checks ancestry. Only a proven LANDED post wakes the verifier for the new SHA. A failed retry becomes BLOCKED for the coordinator. A verifier reports defects as messages and sends a result to the coordinator only after running checks at the current tip. Only explicit recipients or mentions wake members. The all-parked nudge and triage remain enabled. The overlay guides the model and cannot guarantee compliance. If a push fails, check the command error and Git Bash availability. Never force-push a team branch.
+
+## Trust boundary
+
+Model requests use a random loopback port and an ephemeral key. The generated profile has one provider and stores an environment reference. Node startup limits ordinary TCP connections to configured loopback ports and permits local named pipes. Pi startup network checks are off. No telemetry service is configured. Shell tools, native programs, editor plugins, account actions and manually invoked commands can still access files or networks with your Windows rights. Use trusted plans and an OS-level network restriction or disconnected account if isolation is required. Keep auth, run folders, worktrees, snapshots and logs private. Text may include excerpts or credentials. Local reports are untrusted output.
+
+Run `python -m unittest discover -s tests -v` and `node --experimental-strip-types tests/overlay.mjs` from the lab. The latter loads the installed extension's policy and prompt parser directly.

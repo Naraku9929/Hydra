@@ -1,0 +1,13 @@
+{
+  "home": ".",
+  "engine": "local/Engine",
+  "project": "local/Project/Project.uproject",
+  "books": "local/Books",
+  "engineVersion": "5.9.0",
+  "changelist": 61469031,
+  "mcpPort": 8000,
+  "piContext": 32768,
+  "benchmarkContext": 8192,
+  "reviewSource": "Source/Example.cpp",
+  "testPrefix": "Project.Tests"
+}

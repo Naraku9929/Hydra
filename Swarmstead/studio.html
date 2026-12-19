@@ -1,0 +1,143 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Swarmstead | UE 5.9</title>
+<style>
+@font-face{font-family:Pixel;src:url(Pixelify.ttf)}*{box-sizing:border-box}
+:root{--ink:#283933;--muted:#616958;--line:#ded7bc;--paper:#fffcf0;--mint:#186652;--edge:#393a2f}
+body{margin:0;background:#f3efdb;color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+main,header>div{width:min(1180px,94%);margin:auto}
+header{background:#193e36;color:#fffae4;border-bottom:4px solid #102f2b}
+header>div,.row,.brand,.status{display:flex;align-items:center;gap:12px}
+header>div{height:70px}.brand{font:700 32px Pixel,monospace;letter-spacing:-1.2px}.brand svg{width:38px;image-rendering:pixelated}
+header small{color:#c6decb;line-height:1.3;border-left:1px solid #709080;padding-left:16px;font-weight:600;letter-spacing:.6px}
+.status{margin-left:auto;font-size:14px;font-weight:600}.dot{width:11px;height:11px;background:#ffcc65;box-shadow:0 0 0 4px #ffffff1c;border-radius:50%}.running .dot{background:#92eb8c;animation:blink 1.6s infinite}#clock{font:600 18px Pixel,monospace;margin-left:14px;font-variant-numeric:tabular-nums}
+main{padding:22px 0 42px}.row{justify-content:space-between;flex-wrap:wrap}h1,h2,h3,p{margin:0}h1,h2,h3,.pix{font-family:Pixel,monospace;line-height:1.12}h1{font-size:clamp(24px,3vw,36px)}h2{font-size:24px}h3{font-size:23px}.meta{font-size:11px;letter-spacing:1.6px;font-weight:800;color:var(--muted);text-transform:uppercase;margin:0 0 6px}
+button,a.action{font:600 14px "Segoe UI",sans-serif;color:var(--ink);cursor:pointer}button:focus-visible,a:focus-visible{outline:3px dashed #f87b36;outline-offset:3px}
+.action{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:2px solid var(--edge);background:#ffdc83;box-shadow:0 3px var(--edge);border-radius:6px;text-decoration:none}.action:hover{background:#ffe9ab}.action:active{transform:translateY(2px);box-shadow:none}.action[hidden]{display:none}
+.score{font-size:13px;white-space:nowrap;color:var(--muted)}.score strong{display:block;font:700 26px Pixel,monospace;color:var(--ink)}.score+.score{border-left:1px solid #c9c5aa;padding-left:18px}.numbers{display:flex;gap:18px;align-items:center}
+.bar{background:#d6cfb1;height:9px;margin:14px 0 18px;overflow:hidden;border-radius:4px;box-shadow:inset 0 2px #504f3525}.bar div{height:100%;background:repeating-linear-gradient(90deg,#2d8266 0 17px,#459671 17px 19px);transition:width .32s;width:0}
+.farm{position:relative;background:#a1dfee;border:3px solid var(--edge);box-shadow:0 4px var(--edge);border-radius:10px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+#crew{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:54px 3.3% 22px}
+.agent{background:none;border:0;padding:0;display:flex;align-items:center;flex-direction:column;min-width:0;position:relative}
+.face{width:128px;aspect-ratio:1;position:relative;background:#452b30 url('portraits.png') no-repeat;background-size:400% 300%;image-rendering:pixelated;box-shadow:0 0 0 4px #fff2c6,0 0 0 7px #493629,0 6px 0 7px #50312540;border-radius:9px;transition:transform .16s}
+.agent:hover .face{transform:translateY(-5px)}
+.hot .face{animation:work .85s steps(2,end) infinite;box-shadow:0 0 0 4px #ffdd68,0 0 0 7px #493629,0 6px 0 7px #50312540}
+@keyframes work{50%{transform:translateY(-5px)}}@keyframes blink{50%{opacity:.55}}
+.badge{position:absolute;top:-32px;right:-23px;min-width:36px;padding:3px 7px;border-radius:7px;background:#fffde9;border:2px solid #403328;box-shadow:0 2px #403328;font:700 16px Pixel,monospace}.badge:after{content:'';position:absolute;bottom:-7px;left:7px;width:8px;height:8px;transform:rotate(45deg);background:inherit;border-right:2px solid #403328;border-bottom:2px solid #403328}
+.hot .badge{background:#ffdc6b}.plate{display:block;width:100%;max-width:239px;margin-top:12px;background:var(--paper);border:2px solid #493629;box-shadow:inset 0 -4px #eedbaa,0 3px #493629;border-radius:7px;padding:8px 4px 12px}
+.agent.selected .plate{background:#ffdfa0}.role{font-size:13px;font-weight:500;color:#655c47;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.state{font-size:13px;font-weight:700;display:block;border-top:1px dashed #d5c9a7;padding-top:5px;margin:6px 8px 0;color:#676651}.hot .state{color:#157253}.posted .state{color:#2c5767}
+.cols{margin-top:23px;display:grid;gap:18px;grid-template-columns:1.25fr 1fr}.pane{min-width:0;background:var(--paper);border:2px solid #aea782;border-radius:9px;box-shadow:0 3px #d4cbae}
+.head{padding:16px 18px;border-bottom:1px solid var(--line)}.head button{border:0;background:none;color:var(--mint);font-size:13px}.tag{font-weight:700;font-size:12px;background:#e2edd8;color:#24543f;padding:5px 9px;border-radius:5px}.body{padding:0 18px 12px}
+details{border-bottom:1px dashed var(--line);padding:12px 0}summary{cursor:pointer;font-weight:600}details p{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--muted)}
+#sources{font-size:13px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}#sources a,footer a{color:#22614e}#log{height:318px;overflow:auto;padding:0 15px 10px;scrollbar-color:#beb898 transparent}.entry{display:grid;grid-template-columns:34px 1fr auto;align-items:start;gap:11px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}.entry small{color:var(--muted);font-variant-numeric:tabular-nums}.entry b{display:block}.entry .face{width:32px;box-shadow:none;border:1.5px solid var(--edge);border-radius:5px}.system{background:#e4ead7;width:32px;height:32px;text-align:center;font:700 19px/32px Pixel,monospace;border-radius:5px}
+#notice{margin:10px 0 0;font-size:14px;overflow-wrap:anywhere}footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;color:var(--muted);font-size:13px;margin-top:20px}
+@media(max-width:780px){#crew{gap:9px;padding:44px 12px 16px}.face{width:82px}.cols{grid-template-columns:1fr}header small{display:none}.state{font-size:12px}.brand{font-size:26px}#clock{margin-left:0}}
+@media(max-width:570px){#crew{grid-template-columns:repeat(2,1fr);row-gap:34px}.face{width:72px}.plate{padding:6px 2px 9px}h3{font-size:19px}.role,.state{font-size:12px}.brand svg{width:27px}.brand{gap:5px;font-size:22px}.status{gap:7px;font-size:12px}#clock{font-size:14px}.numbers{width:100%}.score strong{font-size:22px}.action{margin-left:auto}.row{gap:7px}header>div{height:56px}main{padding-top:12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.office{position:relative;margin-top:16px;background:#1c2731;border:3px solid var(--edge);box-shadow:0 4px var(--edge);border-radius:10px;overflow:hidden}#office{position:relative;inset:auto;display:block;width:100%;height:auto;image-rendering:pixelated;cursor:pointer}
+.agent .face{border-radius:3px;box-shadow:0 0 0 3px #291c25,0 0 0 6px #e0a849,0 0 0 8px #492e23,0 5px 0 8px #22162555}
+.agent.hot .face{box-shadow:0 0 0 3px #1c3230,0 0 0 6px #8effd0,0 0 0 8px #193d33,0 5px 0 8px #22162555}
+.agent .plate{max-width:192px;margin-top:14px}
+.entry .face{image-rendering:auto}
+@media(max-width:780px){.agent .face{width:min(108px,77%)}}
+@media(max-width:570px){.agent .face{width:min(112px,76%)}.badge{right:-14px}}
+#office{image-rendering:auto}
+.agent .trait{display:block;font:12px/1.3 "Segoe UI",sans-serif;color:#4b5b42;padding:4px 5px 0}
+#crew{row-gap:42px}
+#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:900px){#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:570px){#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(2,minmax(0,1fr))}.trait{font-size:11px}}
+</style></head>
+<body><header><div><div class="brand"><svg viewBox="0 0 18 18" shape-rendering="crispEdges"><path fill="#d7ec78" d="M1 3h6v2h2v4h3V7h-2V4h2V2h5v5h-2v2h-3v2h-2v5H8v-5H6V9H3V7H1Z"/><path fill="#6bb566" d="M1 5h3v2h3v2H3V7H1Zm14-1h2v3h-2v2h-3V7h3Z"/><path fill="#f6be62" d="M4 14h10v3H4Z"/></svg>Swarmstead</div><small>LOCAL WORKSHOP</small><div class="status"><span class="dot"></span><span id="status">Connecting</span></div><span id="clock">00:00</span></div></header>
+<main><div class="row"><div><div id="step" class="meta">LOCAL SWARM</div><h1 id="task">Preparing the workshop</h1></div><div class="numbers"><div class="score" id="baseline">Closed book<strong id="blind">—</strong></div><div class="score" id="assisted">With references<strong id="guided">—</strong></div><a class="action" id="report" hidden>View results ↗</a></div></div><div class="bar"><div id="fill"></div></div>
+<div class="farm"><canvas width="410" height="113" id="sky" aria-hidden="true"></canvas><div id="crew"></div></div>
+<div class="office"><canvas id="office" width="1860" height="846" aria-label="Office view of the swarm agents"></canvas></div>
+<div class="cols"><section class="pane"><div class="head row"><h2 id="cardtitle">Current task</h2><span class="tag" id="mode">Starting</span></div><div class="body"><div id="notice"></div><div id="questions"></div><div id="sources"></div></div></section><section class="pane"><div class="head row"><h2 id="logtitle">Activity feed</h2><button id="filter">All agents</button></div><div id="log" role="log" aria-live="polite"></div></section></div>
+<footer><span>SmolSwarm 9B &nbsp; · &nbsp; Local model &nbsp; · &nbsp; <span id="capacity">2 request slots</span></span><span id="usage">0 output tokens</span></footer></main>
+<script src="cast.js"></script><script src="tiles.js"></script><script src="feed-reader.js"></script><script>
+const $=id=>document.getElementById(id), el=(tag,c,t)=>{let x=document.createElement(tag);x.className=c||'';x.textContent=t||'';return x}
+const c=$('sky'),ctx=c.getContext('2d');let seed=8
+const rand=()=>((seed=seed*16807%2147483647)/2147483647),box=(x,y,w,h,col)=>{ctx.fillStyle=col;ctx.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(h))}
+function meadow(){
+seed=8545;let W=c.width,H=c.height
+for(let i=0;i<7;i++)box(0,i*9,W,10,['#70bfdf','#80cde8','#90d4e8','#9fdfeb','#b7e7e8','#e1f1db','#f8f1ce'][i])
+for(let y=-10;y<=10;y++){let x=Math.round(Math.sqrt(109-y*y));box(W*.75-x,17+y,2*x,1,'#fff5b0')}
+for(let x=2;x<W;x+=39+rand()*37){let y=rand()*13+5;for(let k=0;k<14;k++){let w=rand()*27,h=Math.min(w/2,6)*rand();box(x+w,y-h,7,h+2,'#fff7da')}box(x-2,y+1,37,2,'#d2eeeb');box(x+12,y+3,15,1,'#e7f6ee')}
+for(let k=0;k<3;k++)for(let x=0;x<W;x++){let y=28+12*k+Math.sin(x/(16-k*3)+k*5)*7+Math.sin(x/7)*2+rand()*1.3;box(x,y,1,H,['#85abc1','#6097a0','#5e947f'][k]);if(!k&&y<25)box(x,y,1,(25-y)*.8+1,'#d9eff2')}
+for(let i=0;i<5;i++)for(let x=0;x<W;x++){let y=55+i*13+Math.sin(x/35+i)*6+rand()*1.5;box(x,y,1,H,['#96be63','#ebc55a','#94b755','#77a04d','#527b43'][i])}
+function pine(x,y,h){box(x-1,y-h*.5,3,h*.5,'#715038');for(let i=0;i<h*.92;i++){let w=Math.floor(i*.19+2*(i%7)/7);box(x-w,y-h+i,2*w+1,1,'#244f44');box(x-w+1,y-h+i,w+1,1,i%7<5?'#397659':'#2f664e');if(rand()<.45)box(x-w+1,y-h+i,2,1,'#74a345')}}
+for(let x=0;x<W;x+=4+rand()*5)pine(x,62+rand()*8,12+rand()*15)
+for(let y=66;y<H;y++){let x=W/2+Math.sin(y/9)*6;box(x-(y-58)/4,y,(y-58)/2+3,1,'#efcf87')}
+for(let i=0;i<390;i++){let x=rand()*W,y=rand()*(H-72)+72;box(x,y,2,1,rand()>.5?'#68894a':'#a5c05f');if(i%4==0){box(x,y-1,1,2,'#386746');box(x-1,y-2,2,1,['#fffbcc','#ffc754','#fa9263'][i%3])}}
+for(let k of [0,1])for(let j=0;j<6;j++)pine(k*W+(k?-1:1)*rand()*20,90+rand()*18,27+rand()*41)
+for(let x=23;x<W-18;x+=40){let y=H-10;box(x,y,28,2,'#724832');box(x,y-1,30,1,'#ecc87e');for(let i of [0,14,28]){box(x+i,y-4,3,10,'#73482c');box(x+i,y-4,2,8,'#cc9053');box(x+i,y-4,3,1,'#f1cb86')}}
+for(let k of [0,1]){let x=k?W-39:22,y=44;box(x,y,17,13,'#f1bd75');box(x+9,y+5,5,8,'#714331');box(x+2,y+4,4,4,'#794433');box(x+3,y+5,2,2,'#ffe887');box(x+12,y-9,3,8,'#794433');for(let i=0;i<10;i++){box(x+8-i,y-9+i,2*i+2,1,i%3==2?'#a34333':'#d9623b')}box(x-2,y+1,22,1,'#682f2b')}
+}
+new ResizeObserver(()=>{c.height=113;c.width=Math.max(143,Math.round(113*c.clientWidth/c.clientHeight));meadow()}).observe(c)
+let people=SwarmCast.cast.slice(0,4).map(([name,trait],style)=>({name,trait,style}))
+let names=people.map(p=>p.name),defaults=['Gameplay','Quality assurance','UE C++','Verifier'],crew=[]
+let elapsed=0,stamp=Date.now(),ended=false,round=0,total=0,selected=-1,records=[],tokens=0,mode='',scores={blind:[0,0],guided:[0,0]},lastSignal=Date.now()
+function portrait(i){
+  return Pixels.portrait(i===-2?10:people[i]?.style??i)
+}
+function buildCrew(list,roles){names=list;$('crew').replaceChildren();crew=list.map((name,i)=>{let b=el('button','agent'),face=portrait(i),badge=el('div','badge','...'),plate=el('div','plate'),role=el('span','role',roles[i]),state=el('span','state','Waiting');b.title=name+' · '+people[i].trait+' Click to filter.';b.onclick=()=>filter(selected==i?-1:i);plate.append(el('h3','',name),role,el('span','trait',people[i].trait.split('.')[0]),state);face.append(badge);b.append(face,plate);$('crew').append(b);return{b,face,role,state,badge}})}
+buildCrew(names,defaults)
+function filter(i){selected=i;if(window.swarmOffice)swarmOffice.select(i);$('filter').textContent=i<0?'All agents':'Clear filter ×';$('logtitle').textContent=i<0?'Activity feed':names[i]+'’s activity';crew.forEach(({b},j)=>b.classList.toggle('selected',i===j));$('log').replaceChildren();records.forEach(draw)}
+$('filter').onclick=()=>filter(-1)
+function format(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).slice(-2)).join(':')}
+function draw(r){if(selected>=0&&r.i!==selected)return;let x=el('div','entry'),y=el('div');y.append(el('b','',r.name),el('div','',r.body));x.append(r.i!==-1?portrait(r.i):el('div','system','✦'),y,el('small','',format(r.t)));let list=$('log'),m=list.scrollTop;list.prepend(x);if(list.childElementCount>250)list.lastChild.remove();if(m>12)list.scrollTop=m+x.offsetHeight}
+function note(ev,title,msg,i=-1){let row={t:ev.t,name:title,body:msg,i};records.push(row);if(records.length>1000)records.shift();draw(row)}
+function state(i,name,mark,cls=''){let a=crew[i];a.b.classList.toggle('hot',cls=='hot');a.b.classList.toggle('posted',cls=='posted');a.state.textContent=name;a.badge.textContent=mark}
+let live=false
+function eventRow(e){
+const i=e.i,k=e.kind
+if(k==='crew'){
+  people=SwarmCast.roster(e.members??e.roles.map(id=>({id,role:id})))
+  names=people.map(p=>p.name)
+  buildCrew(names,e.roles)
+  $('capacity').textContent='1 request slot'
+}
+if(k==='round'&&e.mode!=='swarm'){
+  const ids=e.mode==='timing'||e.mode==='review'?[4,9,1,3]:[4,1,2,3]
+  people=ids.map(style=>({name:SwarmCast.cast[style][0],trait:SwarmCast.cast[style][1],style}))
+  if(!round)buildCrew(people.map(p=>p.name),e.roles)
+}
+if(Number.isInteger(i)&&i>=crew.length)return
+if(window.swarmOffice)try{swarmOffice.event(e,live,names,people)}catch(err){console.error(err)}
+elapsed=e.t;stamp=Date.now();tokens+=e.tokens||0;$('usage').textContent=tokens+' output tokens'
+if(k=='stage'){$('task').textContent=e.msg;note(e,'Workshop',e.msg)}
+if(k=='plan'){total=e.n;$('step').textContent=total+' rounds in this run'}
+if(k=='crew'){let list=names;note(e,'Swarm crew',e.roles.map((r,j)=>list[j]+' = '+r).join(' · '))}
+if(k=='member'){state(i,e.state,e.mark,e.cls||'');if(e.msg)note(e,names[i]+' · '+e.state,e.msg,i)}
+if(k=='round'){round++;mode=e.mode;$('mode').textContent=({blind:'Closed book',guided:'With references',review:'Code review',timing:'Timing test',swarm:'Pi swarm'})[mode];$('task').textContent=e.title;$('step').textContent='ROUND '+round+' OF '+total+'   /   '+$('mode').textContent;$('notice').textContent='';$('cardtitle').textContent='Current task';$('questions').replaceChildren();$('sources').replaceChildren()
+e.questions.forEach((q,j)=>{let d=el('details');d.append(el('summary','',q.q));for(let [a,v] of q.choices.entries())d.append(el('p','','ABC'[a]+'  '+v));if(!q.choices.length){d=el('p','',q.q)}$('questions').append(d)})
+if(e.sources.length){$('sources').textContent='Sources · '+e.sources.join('  ·  ')}
+if(mode=='review'||mode=='swarm'){$('baseline').hidden=$('assisted').hidden=true}
+if(mode=='timing'){$('baseline').firstChild.nodeValue='Solo';$('assisted').firstChild.nodeValue='Team'}
+crew.forEach((a,j)=>{if(e.roles[j])a.role.textContent=e.roles[j];state(j,mode=='timing'?'Waiting for solo':'Queued','···')})
+note(e,e.title,$('mode').textContent+' · '+e.questions.length+' task'+(e.questions.length==1?'':'s'))}
+if(k=='start'){state(i,mode=='review'?'Reviewing code':'Answering','✎','hot');note(e,names[i]+' started', $('task').textContent,i)}
+if(k=='post'){state(i,'Posted',e.answer.length<=5?e.answer:'✓','posted');note(e,names[i]+' posted',e.answer,i)}
+if(k=='verify'){state(i,'Checking board','?','hot');note(e,names[i]+' is verifying','Comparing four independent answers',i)}
+if(k=='decision'){state(i,'Review posted',e.answer.length<=5?e.answer:'✓','posted');note(e,names[i]+' · final response',e.answer,i);if(mode=='review')$('notice').textContent=e.answer}
+if(k=='solo'){note(e,'Sol · solo response',e.answer,-2);$('task').textContent='Input buffer timing'}
+if(k=='score'){if(e.mode=='timing'){$('blind').textContent=e.solo+'/8';$('guided').textContent=e.score+'/8'}
+else{let s=scores[e.mode];s[0]+=e.score;s[1]+=e.n;$(e.mode).textContent=s.join('/')}
+let text=e.score+'/'+e.n+' correct · '+(e.answer||'Invalid format')+' · Key '+e.truth
+$('notice').textContent=text;note(e,e.title+' · '+$('mode').textContent,text);$('fill').style.width=100*round/total+'%'}
+if(k=='done'||k=='error'){ended=true;document.body.classList.remove('running');$('status').textContent=k=='done'?'Complete':'Stopped';$('cardtitle').textContent=k=='done'?'Last task':'Run interrupted'
+crew.forEach((a,j)=>state(j,k=='done'?'Finished':'Stopped',k=='done'?'✓':'!'));if(k=='done'){$('fill').style.width='100%';$('report').href=e.href;$('report').hidden=false;$('step').textContent=round+' OF '+total+' ROUNDS COMPLETE';$('task').textContent='Run complete';note(e,'Run complete','Results saved on this PC')}
+else{if(e.href==='results.html'){$('report').href=e.href;$('report').hidden=false};$('notice').textContent=e.msg;note(e,'Error',e.msg)}}
+}
+setInterval(()=>{if(ended)return;$('clock').textContent=format(elapsed+(Date.now()-stamp)/1000);if(Date.now()-lastSignal>45000){$('status').textContent='Awaiting update';document.body.classList.remove('running')}},500)
+</script><script src="office.js"></script><script>
+followFeed((event,animate)=>{
+  if(ended)return
+  $('status').textContent='Live'
+  document.body.classList.add('running')
+  lastSignal=Date.now()
+  live=animate
+  eventRow(event)
+  $('clock').textContent=format(elapsed)
+},()=>ended)
+</script></body></html>
