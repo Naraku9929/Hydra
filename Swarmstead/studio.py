@@ -35,7 +35,8 @@ class Feed:
         self.base = 0
         self.closed = False
         self.path.write_bytes((BASE / "studio.html").read_bytes())
-        for name in ("Pixelify.ttf", "OFL.txt", "office.js", "cast.js", "tiles.js", "feed-reader.js"):
+        for name in ("Pixelify.ttf", "OFL.txt", "office.js", "cast.js", "tiles.js", "feed-reader.js",
+                     "portraits.png", "actors.png", "backs.png", "workshop.jpg"):
             shutil.copyfile(BASE / name, self.out / name)
         self.emit("stage", msg="Checking local sources")
         if announce:

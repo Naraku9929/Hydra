@@ -18,7 +18,7 @@ button,a.action{font:600 14px "Segoe UI",sans-serif;color:var(--ink);cursor:poin
 canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 #crew{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:54px 3.3% 22px}
 .agent{background:none;border:0;padding:0;display:flex;align-items:center;flex-direction:column;min-width:0;position:relative}
-.face{width:112px;aspect-ratio:1;position:relative;background:#5f9787;image-rendering:pixelated;box-shadow:0 0 0 4px #fff2c6,0 0 0 7px #493629,0 6px 0 7px #50312540;border-radius:9px;transition:transform .16s}
+.face{width:128px;aspect-ratio:1;position:relative;background:#452b30 url('portraits.png') no-repeat;background-size:400% 300%;image-rendering:pixelated;box-shadow:0 0 0 4px #fff2c6,0 0 0 7px #493629,0 6px 0 7px #50312540;border-radius:9px;transition:transform .16s}
 .agent:hover .face{transform:translateY(-5px)}
 .hot .face{animation:work .85s steps(2,end) infinite;box-shadow:0 0 0 4px #ffdd68,0 0 0 7px #493629,0 6px 0 7px #50312540}
 @keyframes work{50%{transform:translateY(-5px)}}@keyframes blink{50%{opacity:.55}}
@@ -35,7 +35,13 @@ details{border-bottom:1px dashed var(--line);padding:12px 0}summary{cursor:point
 @media(max-width:570px){#crew{grid-template-columns:repeat(2,1fr);row-gap:34px}.face{width:72px}.plate{padding:6px 2px 9px}h3{font-size:19px}.role,.state{font-size:12px}.brand svg{width:27px}.brand{gap:5px;font-size:22px}.status{gap:7px;font-size:12px}#clock{font-size:14px}.numbers{width:100%}.score strong{font-size:22px}.action{margin-left:auto}.row{gap:7px}header>div{height:56px}main{padding-top:12px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .office{position:relative;margin-top:16px;background:#1c2731;border:3px solid var(--edge);box-shadow:0 4px var(--edge);border-radius:10px;overflow:hidden}#office{position:relative;inset:auto;display:block;width:100%;height:auto;image-rendering:pixelated;cursor:pointer}
-.face canvas{border-radius:inherit}
+.agent .face{border-radius:3px;box-shadow:0 0 0 3px #291c25,0 0 0 6px #e0a849,0 0 0 8px #492e23,0 5px 0 8px #22162555}
+.agent.hot .face{box-shadow:0 0 0 3px #1c3230,0 0 0 6px #8effd0,0 0 0 8px #193d33,0 5px 0 8px #22162555}
+.agent .plate{max-width:192px;margin-top:14px}
+.entry .face{image-rendering:auto}
+@media(max-width:780px){.agent .face{width:min(108px,77%)}}
+@media(max-width:570px){.agent .face{width:min(112px,76%)}.badge{right:-14px}}
+#office{image-rendering:auto}
 .agent .trait{display:block;font:12px/1.3 "Segoe UI",sans-serif;color:#4b5b42;padding:4px 5px 0}
 #crew{row-gap:42px}
 #crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -45,7 +51,7 @@ details{border-bottom:1px dashed var(--line);padding:12px 0}summary{cursor:point
 <body><header><div><div class="brand"><svg viewBox="0 0 18 18" shape-rendering="crispEdges"><path fill="#d7ec78" d="M1 3h6v2h2v4h3V7h-2V4h2V2h5v5h-2v2h-3v2h-2v5H8v-5H6V9H3V7H1Z"/><path fill="#6bb566" d="M1 5h3v2h3v2H3V7H1Zm14-1h2v3h-2v2h-3V7h3Z"/><path fill="#f6be62" d="M4 14h10v3H4Z"/></svg>Swarmstead</div><small>LOCAL WORKSHOP</small><div class="status"><span class="dot"></span><span id="status">Connecting</span></div><span id="clock">00:00</span></div></header>
 <main><div class="row"><div><div id="step" class="meta">LOCAL SWARM</div><h1 id="task">Preparing the workshop</h1></div><div class="numbers"><div class="score" id="baseline">Closed book<strong id="blind">—</strong></div><div class="score" id="assisted">With references<strong id="guided">—</strong></div><a class="action" id="report" hidden>View results ↗</a></div></div><div class="bar"><div id="fill"></div></div>
 <div class="farm"><canvas width="410" height="113" id="sky" aria-hidden="true"></canvas><div id="crew"></div></div>
-<div class="office"><canvas id="office" width="800" height="380" aria-label="Office view of the swarm agents"></canvas></div>
+<div class="office"><canvas id="office" width="1860" height="846" aria-label="Office view of the swarm agents"></canvas></div>
 <div class="cols"><section class="pane"><div class="head row"><h2 id="cardtitle">Current task</h2><span class="tag" id="mode">Starting</span></div><div class="body"><div id="notice"></div><div id="questions"></div><div id="sources"></div></div></section><section class="pane"><div class="head row"><h2 id="logtitle">Activity feed</h2><button id="filter">All agents</button></div><div id="log" role="log" aria-live="polite"></div></section></div>
 <footer><span>SmolSwarm 9B &nbsp; · &nbsp; Local model &nbsp; · &nbsp; <span id="capacity">2 request slots</span></span><span id="usage">0 output tokens</span></footer></main>
 <script src="cast.js"></script><script src="tiles.js"></script><script src="feed-reader.js"></script><script>
@@ -72,25 +78,21 @@ let people=SwarmCast.cast.slice(0,4).map(([name,trait],style)=>({name,trait,styl
 let names=people.map(p=>p.name),defaults=['Gameplay','Quality assurance','UE C++','Verifier'],crew=[]
 let elapsed=0,stamp=Date.now(),ended=false,round=0,total=0,selected=-1,records=[],tokens=0,mode='',scores={blind:[0,0],guided:[0,0]},lastSignal=Date.now()
 function portrait(i){
-  const f=el('div','face'),c=el('canvas')
-  c.width=c.height=64
-  c.getContext('2d').drawImage(Pixels.portrait(people[i]?.style??i),0,0)
-  f.append(c)
-  return f
+  return Pixels.portrait(i===-2?10:people[i]?.style??i)
 }
 function buildCrew(list,roles){names=list;$('crew').replaceChildren();crew=list.map((name,i)=>{let b=el('button','agent'),face=portrait(i),badge=el('div','badge','...'),plate=el('div','plate'),role=el('span','role',roles[i]),state=el('span','state','Waiting');b.title=name+' · '+people[i].trait+' Click to filter.';b.onclick=()=>filter(selected==i?-1:i);plate.append(el('h3','',name),role,el('span','trait',people[i].trait.split('.')[0]),state);face.append(badge);b.append(face,plate);$('crew').append(b);return{b,face,role,state,badge}})}
 buildCrew(names,defaults)
 function filter(i){selected=i;if(window.swarmOffice)swarmOffice.select(i);$('filter').textContent=i<0?'All agents':'Clear filter ×';$('logtitle').textContent=i<0?'Activity feed':names[i]+'’s activity';crew.forEach(({b},j)=>b.classList.toggle('selected',i===j));$('log').replaceChildren();records.forEach(draw)}
 $('filter').onclick=()=>filter(-1)
 function format(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).slice(-2)).join(':')}
-function draw(r){if(selected>=0&&r.i!==selected)return;let x=el('div','entry'),y=el('div');y.append(el('b','',r.name),el('div','',r.body));x.append(r.i>=0?portrait(r.i):el('div','system','✦'),y,el('small','',format(r.t)));let list=$('log'),m=list.scrollTop;list.prepend(x);if(list.childElementCount>250)list.lastChild.remove();if(m>12)list.scrollTop=m+x.offsetHeight}
+function draw(r){if(selected>=0&&r.i!==selected)return;let x=el('div','entry'),y=el('div');y.append(el('b','',r.name),el('div','',r.body));x.append(r.i!==-1?portrait(r.i):el('div','system','✦'),y,el('small','',format(r.t)));let list=$('log'),m=list.scrollTop;list.prepend(x);if(list.childElementCount>250)list.lastChild.remove();if(m>12)list.scrollTop=m+x.offsetHeight}
 function note(ev,title,msg,i=-1){let row={t:ev.t,name:title,body:msg,i};records.push(row);if(records.length>1000)records.shift();draw(row)}
 function state(i,name,mark,cls=''){let a=crew[i];a.b.classList.toggle('hot',cls=='hot');a.b.classList.toggle('posted',cls=='posted');a.state.textContent=name;a.badge.textContent=mark}
 let live=false
 function eventRow(e){
 const i=e.i,k=e.kind
 if(k==='crew'){
-  people=SwarmCast.roster(e.members)
+  people=SwarmCast.roster(e.members??e.roles.map(id=>({id,role:id})))
   names=people.map(p=>p.name)
   buildCrew(names,e.roles)
   $('capacity').textContent='1 request slot'
@@ -118,7 +120,7 @@ if(k=='start'){state(i,mode=='review'?'Reviewing code':'Answering','✎','hot');
 if(k=='post'){state(i,'Posted',e.answer.length<=5?e.answer:'✓','posted');note(e,names[i]+' posted',e.answer,i)}
 if(k=='verify'){state(i,'Checking board','?','hot');note(e,names[i]+' is verifying','Comparing four independent answers',i)}
 if(k=='decision'){state(i,'Review posted',e.answer.length<=5?e.answer:'✓','posted');note(e,names[i]+' · final response',e.answer,i);if(mode=='review')$('notice').textContent=e.answer}
-if(k=='solo'){note(e,'Sol · solo response',e.answer);$('task').textContent='Input buffer timing'}
+if(k=='solo'){note(e,'Sol · solo response',e.answer,-2);$('task').textContent='Input buffer timing'}
 if(k=='score'){if(e.mode=='timing'){$('blind').textContent=e.solo+'/8';$('guided').textContent=e.score+'/8'}
 else{let s=scores[e.mode];s[0]+=e.score;s[1]+=e.n;$(e.mode).textContent=s.join('/')}
 let text=e.score+'/'+e.n+' correct · '+(e.answer||'Invalid format')+' · Key '+e.truth
