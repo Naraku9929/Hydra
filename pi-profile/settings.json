@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "llamacpp",
+  "defaultModel": "smolswarm-9b",
+  "defaultThinkingLevel": "off",
+  "compaction": {"reserveTokens": 6144, "keepRecentTokens": 4096}
+}

@@ -1,0 +1,214 @@
+[
+  {
+    "name": "Editor tools in 5.9",
+    "questions": [
+      {
+        "id": "7.1",
+        "doc": "unreal-engine-5-9-release-notes",
+        "anchor": "sketch mode",
+        "q": "A designer wants to sketch instructions directly over a viewport with a stylus. Which UE 5.9 feature fits?",
+        "options": [
+          "Doodle",
+          "Sequencer",
+          "Niagara"
+        ],
+        "key": "A"
+      },
+      {
+        "id": "7.2",
+        "doc": "unreal-engine-5-9-release-notes",
+        "anchor": "world bookmarks",
+        "q": "How are Doodle annotations saved so another developer can revisit the marked view?",
+        "options": [
+          "Data layers",
+          "Material instances",
+          "World bookmarks"
+        ],
+        "key": "C"
+      },
+      {
+        "id": "7.3",
+        "doc": "run-external-ai-agents-in-the-unreal-assistant-panel-in-unreal-engine",
+        "anchor": "starts the agent as a local program",
+        "q": "Which protocol connects Unreal Assistant to its external agent process?",
+        "options": [
+          "RCON",
+          "ACP",
+          "OSC"
+        ],
+        "key": "B"
+      },
+      {
+        "id": "7.4",
+        "doc": "unreal-engine-5-9-release-notes",
+        "anchor": "card-based generative",
+        "q": "Which UE 5.9 workspace uses cards for generative asset work?",
+        "options": [
+          "Unreal Canvas",
+          "Content Drawer",
+          "Control Rig"
+        ],
+        "key": "A"
+      }
+    ]
+  },
+  {
+    "name": "Connecting Unreal MCP",
+    "questions": [
+      {
+        "id": "8.1",
+        "doc": "unreal-mcp-in-unreal-editor",
+        "anchor": "list_toolsets Returns",
+        "q": "A client needs the names and descriptions of all available toolsets. Which discovery call?",
+        "options": [
+          "tools/call on an actor",
+          "list_toolsets",
+          "describe_toolsets"
+        ],
+        "key": "B"
+      },
+      {
+        "id": "8.2",
+        "doc": "unreal-mcp-in-unreal-editor",
+        "anchor": "include_schemas",
+        "q": "When describing a toolset, what should be true to also retrieve input and output schemas?",
+        "options": [
+          "include_schemas",
+          "editor_only",
+          "stream_results"
+        ],
+        "key": "A"
+      },
+      {
+        "id": "8.3",
+        "doc": "unreal-mcp-in-unreal-editor",
+        "anchor": "same machine",
+        "q": "Where can an Unreal MCP client connect from by default?",
+        "options": [
+          "Any cloud instance",
+          "Any computer on the LAN",
+          "The editor machine"
+        ],
+        "key": "C"
+      },
+      {
+        "id": "8.4",
+        "doc": "unreal-mcp-in-unreal-editor",
+        "anchor": "loads every default toolset",
+        "q": "Which plugin loads every default toolset?",
+        "options": [
+          "All Toolsets",
+          "Remote Control",
+          "Live Link"
+        ],
+        "key": "A"
+      }
+    ]
+  },
+  {
+    "name": "Automation and results",
+    "questions": [
+      {
+        "id": "9.1",
+        "doc": "run-automation-tests-in-unreal-engine",
+        "anchor": "Test1+Test2",
+        "q": "How does the command-line RunTest example separate two specific test names?",
+        "options": [
+          "Comma",
+          "Pipe",
+          "Plus sign"
+        ],
+        "key": "C"
+      },
+      {
+        "id": "9.2",
+        "doc": "run-automation-tests-in-unreal-engine",
+        "anchor": "first test marked",
+        "q": "Where does a resumed automation run restart when reading its exported JSON?",
+        "options": [
+          "Last successful test",
+          "First test marked not-run",
+          "First test alphabetically"
+        ],
+        "key": "B"
+      },
+      {
+        "id": "9.3",
+        "doc": "review-test-results-in-unreal-engine",
+        "anchor": "-ReportExportPath",
+        "q": "Which option sets an output folder for the JSON report?",
+        "options": [
+          "-ReportExportPath",
+          "-ExecCmds",
+          "-ResumeRunTest"
+        ],
+        "key": "A"
+      },
+      {
+        "id": "9.4",
+        "doc": "run-automation-tests-in-unreal-engine",
+        "anchor": "In-progress tests",
+        "q": "When resuming an interrupted run, how are previously in-progress tests classified?",
+        "options": [
+          "Passed",
+          "Skipped",
+          "Failed"
+        ],
+        "key": "C"
+      }
+    ]
+  },
+  {
+    "name": "Gameplay and rendering",
+    "questions": [
+      {
+        "id": "10.1",
+        "doc": "collision-response-reference-in-unreal-engine",
+        "anchor": "only for physics simulation",
+        "q": "A simulated prop must ignore all raycasts, sweeps and overlap queries. Which collision mode matches?",
+        "options": [
+          "Query Only",
+          "Physics Only",
+          "No Collision"
+        ],
+        "key": "B"
+      },
+      {
+        "id": "10.2",
+        "doc": "animation-montage-in-unreal-engine",
+        "anchor": "same Slot and reside",
+        "q": "Two sequences are triggered on the same slot in the same group. What is the default interaction?",
+        "options": [
+          "Override playback",
+          "Play both independently",
+          "Automatically queue"
+        ],
+        "key": "A"
+      },
+      {
+        "id": "10.3",
+        "doc": "animation-montage-in-unreal-engine",
+        "anchor": "dynamically played back",
+        "q": "Which montage feature lets gameplay logic reorder portions of the animation dynamically?",
+        "options": [
+          "Socket names",
+          "Curve colours",
+          "Montage Sections"
+        ],
+        "key": "C"
+      },
+      {
+        "id": "10.4",
+        "doc": "lumen-global-illumination-and-reflections-in-unreal-engine",
+        "anchor": "required for Lumen",
+        "q": "Which setting is required for Lumen software ray tracing?",
+        "options": [
+          "Virtual textures",
+          "Generate Mesh Distance Fields",
+          "Hardware ray tracing"
+        ],
+        "key": "B"
+      }
+    ]
+  }
+]
