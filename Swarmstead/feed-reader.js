@@ -3,7 +3,9 @@ function followFeed(consume, finished) {
   let cursor=0, needed=null, delay=180
   window.receive=(start,events)=>{
     if(!Number.isSafeInteger(start)||!Array.isArray(events))return
-    if(start>cursor){needed=cursor;return}
+    // A burst may seal the tail while the browser has consumed only part of it.
+    // Fetch that chunk by its start, then resume at cursor. See Feed.CHUNK.
+    if(start>cursor){needed=Math.floor(cursor/32)*32;return}
     if(start+events.length<=cursor)return
     const caughtUp=cursor>0 && needed===null
     for(let n=cursor-start;n<events.length;n++){

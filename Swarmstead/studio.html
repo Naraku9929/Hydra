@@ -47,10 +47,34 @@ details{border-bottom:1px dashed var(--line);padding:12px 0}summary{cursor:point
 #crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:900px){#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:570px){#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(2,minmax(0,1fr))}.trait{font-size:11px}}
+
+#checklist{margin:19px 0 0}
+#checklist .head{padding:12px 17px}
+#checklist h2{display:flex;gap:10px;align-items:center}
+#checklist h2:before{content:'✓';background:#22644e;color:#fffadc;font:700 15px/21px Arial;text-align:center;width:21px;border-radius:4px}
+#items{max-height:354px;overflow:auto;padding:0 16px}
+.item{display:grid;grid-template-columns:40px minmax(0,1fr) 130px 112px;align-items:center;gap:12px;padding:11px 0;border-bottom:1px dashed #d5c9a7}
+.item:last-child{border-bottom:0}
+.item .index{font:600 17px Pixel,monospace;color:#65684e}
+.item .description,#questions{overflow-wrap:anywhere}
+.item .evidence{font-size:13px;color:#66654b}
+.item .owner{display:flex;align-items:center;gap:9px;background:none;border:0;padding:0;text-align:left}
+.owner:hover{text-decoration:underline}
+.owner .face{width:30px;flex:none;border-radius:3px;box-shadow:0 0 0 2px #47352f}
+.item .tag{text-align:center;background:#ede9d9;color:#655b41}
+.item[data-state="Blocked"] .tag{background:#ffe1ce;color:#9b311d}
+.item[data-state="Blocked"] .evidence{color:#9b311d}
+.item[data-state="Working"] .tag{background:#ffecad;color:#6c4611}
+.item[data-state="Landed"] .tag{background:#dbeaf6;color:#214f67}
+.item[data-state="Verified"] .tag{background:#ceecca;color:#155133}
+@media(max-width:640px){.item{grid-template-columns:36px minmax(0,1fr) auto;gap:8px}.item .description{grid-column:2/-1}.item .owner{grid-column:2}.owner .face{width:25px}#items{padding:0 11px}}
 </style></head>
 <body><header><div><div class="brand"><svg viewBox="0 0 18 18" shape-rendering="crispEdges"><path fill="#d7ec78" d="M1 3h6v2h2v4h3V7h-2V4h2V2h5v5h-2v2h-3v2h-2v5H8v-5H6V9H3V7H1Z"/><path fill="#6bb566" d="M1 5h3v2h3v2H3V7H1Zm14-1h2v3h-2v2h-3V7h3Z"/><path fill="#f6be62" d="M4 14h10v3H4Z"/></svg>Swarmstead</div><small>LOCAL WORKSHOP</small><div class="status"><span class="dot"></span><span id="status">Connecting</span></div><span id="clock">00:00</span></div></header>
 <main><div class="row"><div><div id="step" class="meta">LOCAL SWARM</div><h1 id="task">Preparing the workshop</h1></div><div class="numbers"><div class="score" id="baseline">Closed book<strong id="blind">—</strong></div><div class="score" id="assisted">With references<strong id="guided">—</strong></div><a class="action" id="report" hidden>View results ↗</a></div></div><div class="bar"><div id="fill"></div></div>
 <div class="farm"><canvas width="410" height="113" id="sky" aria-hidden="true"></canvas><div id="crew"></div></div>
+<section id="checklist" class="pane" hidden aria-labelledby="checktitle">
+<div class="head row"><h2 id="checktitle">Task list</h2><span id="counts" aria-live="polite" class="tag"></span></div>
+<div id="items"></div></section>
 <div class="office"><canvas id="office" width="1860" height="846" aria-label="Office view of the swarm agents"></canvas></div>
 <div class="cols"><section class="pane"><div class="head row"><h2 id="cardtitle">Current task</h2><span class="tag" id="mode">Starting</span></div><div class="body"><div id="notice"></div><div id="questions"></div><div id="sources"></div></div></section><section class="pane"><div class="head row"><h2 id="logtitle">Activity feed</h2><button id="filter">All agents</button></div><div id="log" role="log" aria-live="polite"></div></section></div>
 <footer><span>SmolSwarm 9B &nbsp; · &nbsp; Local model &nbsp; · &nbsp; <span id="capacity">2 request slots</span></span><span id="usage">0 output tokens</span></footer></main>
@@ -88,6 +112,46 @@ function format(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).sli
 function draw(r){if(selected>=0&&r.i!==selected)return;let x=el('div','entry'),y=el('div');y.append(el('b','',r.name),el('div','',r.body));x.append(r.i!==-1?portrait(r.i):el('div','system','✦'),y,el('small','',format(r.t)));let list=$('log'),m=list.scrollTop;list.prepend(x);if(list.childElementCount>250)list.lastChild.remove();if(m>12)list.scrollTop=m+x.offsetHeight}
 function note(ev,title,msg,i=-1){let row={t:ev.t,name:title,body:msg,i};records.push(row);if(records.length>1000)records.shift();draw(row)}
 function state(i,name,mark,cls=''){let a=crew[i];a.b.classList.toggle('hot',cls=='hot');a.b.classList.toggle('posted',cls=='posted');a.state.textContent=name;a.badge.textContent=mark}
+const taskRows = new Map()
+function showChecklist(items){
+  $('items').replaceChildren()
+  taskRows.clear()
+  for(const item of items){
+    const row=el('div','item'), description=el('div','description',item.title)
+    const detail=el('div','evidence'), status=el('span','tag')
+    description.append(detail)
+    const i=item.owner, owner=el('button','owner')
+    if(Number.isInteger(i)&&people[i]){
+      owner.append(portrait(i),el('span','',names[i]))
+      owner.title='Filter activity for '+names[i]
+      owner.onclick=()=>filter(selected===i?-1:i)
+    }else{owner.disabled=true;owner.textContent='Check brief'}
+    row.append(el('span','index',item.key),description,owner,status)
+    $('items').append(row)
+    taskRows.set(item.key,{row,detail,status})
+    updateItem(item)
+  }
+  $('checklist').hidden=!taskRows.size
+}
+function updateItem(e){
+  const item=taskRows.get(e.key)
+  if(!item)return
+  item.row.dataset.state=e.state
+  item.status.textContent=(e.state==='Verified'?'✓ ':'')+e.state
+  item.detail.textContent=e.detail||''
+}
+function tally(){
+  const states=Array.from(taskRows.values(),entry=>entry.row.dataset.state)
+  const count=s=>states.filter(x=>x===s).length
+  const verified=count('Verified'), landed=count('Landed'), blocked=count('Blocked')
+  $('counts').textContent=[verified+' / '+states.length+' verified',landed&&landed+' landed',blocked&&blocked+' blocked'].filter(Boolean).join('  ·  ')
+  $('fill').style.width=100*(landed+verified)/states.length+'%'
+  $('step').textContent='Swarm tasks  /  '+(landed+verified)+' of '+states.length+' landed'
+  if(ended&&verified!==states.length&&$('status').textContent==='Complete'){
+    $('status').textContent='Review needed'
+    $('task').textContent='Review unverified tasks'
+  }
+}
 let live=false
 function eventRow(e){
 const i=e.i,k=e.kind
@@ -138,6 +202,9 @@ followFeed((event,animate)=>{
   lastSignal=Date.now()
   live=animate
   eventRow(event)
+  if(event.kind==='checklist')showChecklist(event.items)
+  if(event.kind==='progress')updateItem(event)
+  if(taskRows.size&&['checklist','progress','done','error'].includes(event.kind))tally()
   $('clock').textContent=format(elapsed)
 },()=>ended)
 </script></body></html>

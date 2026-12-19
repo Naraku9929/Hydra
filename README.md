@@ -6,6 +6,25 @@ Set UE_SWARM_HOME to the directory of your existing lab with cuda/llama-server.e
 
 The kit uses your existing Python 3.11+, Git for Windows, Node 22.19+, Pi 1.10.0, the pinned pi-swarm package and local llama.cpp b13494 installation. No pip packages or downloads are needed. Close other lab sessions before starting. Keep the model, archives, CUDA files and installed npm dependencies where they are.
 
+## Your own tasks
+
+1. Double-click **Edit Tasks.cmd** to open the lab's private `Tasks.md` in Notepad. Save your prompt below the comment. Alternatively leave the template alone and **Run Tasks.cmd** will ask for a one-off prompt.
+2. Use plain text for one job. For a checklist, add shared context and one item per line. Bullets, numbered lists, and Markdown checkboxes work. Indent continuation lines. For example
+
+   ```markdown
+   Build a command-line calculator in Python using the standard library.
+   - [ ] Add integer addition and subtraction to calc.py.
+   - [ ] Write unit tests for negative numbers.
+   - [ ] Document usage in README.md.
+   ```
+
+3. Double-click **Run Tasks.cmd** (or run `Lab.cmd tasks`). Check the proposed assignments, then type `TOOLS` only if you trust the tasks to run with your Windows permissions. The launcher opens Pi with MCP off. In Pi, review the plan, edit a brief if needed, then select **Start** or press Escape to cancel. Keep the T01, T02 etc. prefixes when editing so the dashboard can match updates. Swarmstead opens after the swarm starts. Use `/swarm stop` in Pi to halt it.
+4. The work starts from committed files in the separate `pi-playground` repository. Inspect the local team branch `swarm/<run-id>/main` and its tests before choosing whether to merge. The launcher never automatically merges. Tick completed items yourself with `- [x]` to skip them on later runs. It leaves your source list unchanged.
+
+The plan is generated locally using keyword rules for testing, documentation, UI, performance and general development. Related items share a worker. Pi adds the coordinator and monitor. The verifier has a read-only checkout. Keep batches below 30 items and 6,000 active characters. The task file is Git-ignored. Run folders and saved reports can contain task text and agent messages, so keep secrets out of prompts.
+
+The live checklist uses the approved worker briefs. Select an owner to filter activity. **Landed** means a worker reported a full commit ID. **Verified** requires a landed report, a verifier PASS matching the final team commit and a successful run. These are board reports, not independent code audits. Missing evidence stays unconfirmed. A blocked row includes the reason when reported. The progress bar counts landed and verified items together.
+
 ## Starting the lab
 
 - Double-click **Repair installation.cmd** for offline verification. This checks four original SHA-256 digests, installed paths and versions. It cannot fetch or repair missing files. Restore them from your trusted original media.
