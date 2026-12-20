@@ -35,7 +35,7 @@ class Feed:
         self.base = 0
         self.closed = False
         self.path.write_bytes((BASE / "studio.html").read_bytes())
-        for name in ("Pixelify.ttf", "OFL.txt", "office.js", "cast.js", "tiles.js", "feed-reader.js",
+        for name in ("Pixelify.ttf", "OFL.txt", "office.js", "cast.js", "tiles.js", "feed-reader.js", "routing.js", "pinboard.js",
                      "portraits.png", "actors.png", "backs.png", "workshop.jpg"):
             shutil.copyfile(BASE / name, self.out / name)
         self.emit("stage", msg="Checking local sources")
@@ -257,7 +257,7 @@ class Mirror:
                        msg=reason or ("Run complete" if ok else "Outcome unconfirmed"))
 
 
-def watch_pi(cwd, runs=None, quiet=False):
+def watch_pi(cwd, runs=None, quiet=False, *, slots=None, context=None, board_root=None):
     """One owner thread serializes final drains and shutdown. Never edit a Pi run."""
     from datetime import datetime
     swarms = Path(cwd) / ".pi/swarms"
@@ -277,8 +277,19 @@ def watch_pi(cwd, runs=None, quiet=False):
                 continue
             out = runs / (datetime.now().strftime("%Y%m%d-%H%M%S-%f-pi-") + run.name[:64])
             active[run] = Mirror(run, Feed(out, quiet, announce=False), plan, team)
+            if slots:
+                active[run].feed.emit("capacity", config=slots, context=context)
             known.add(run)
         for run, mirror in list(active.items()):
+            if board_root:
+                from Swarmstead.control import notes
+                try:
+                    pins = notes(board_root)["pins"]
+                except (OSError, ValueError):
+                    pins = None
+                if pins != getattr(mirror, "last_pins", False):
+                    mirror.feed.emit("pinboard", pins=pins)
+                    mirror.last_pins = pins
             results = read_json(run / "results.json")
             if isinstance(results, (dict, list)):
                 mirror.finish(results)

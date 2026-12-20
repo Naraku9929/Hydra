@@ -16,6 +16,7 @@ from Swarmstead.tasks import make_plan
 
 TARGET = "Swarmstead/tasks.py"
 FILES = (TARGET, "Swarmstead/checklist.py", "Swarmstead/studio.py", "Swarmstead/studio.html",
+         "Swarmstead/control.py", "Swarmstead/routing.js", "Swarmstead/pinboard.js",
          "Swarmstead/office.js", "Swarmstead/feed-reader.js", "Swarmstead/tiles.js",
          "Swarmstead/cast.js", "Swarmstead/Pixelify.ttf", "Swarmstead/OFL.txt",
          "Swarmstead/actors.png", "Swarmstead/backs.png", "Swarmstead/portraits.png",

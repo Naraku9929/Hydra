@@ -8,7 +8,7 @@ Only the local team ref {{branch}} counts. Stay in your checkout. Never attach t
 
 ## board
 
-Use read_board first. Use post_message with explicit recipient IDs in to. Prose alone wakes nobody. Check for "Posted #". Send only new evidence or a clear action. A failure is a message, never a result. Before parking, read once for new requests. Call swarm_wait alone at the end of a member turn. No polling. The coordinator ends its turn normally to release the one slot.
+Use read_board first. Use post_message with explicit recipient IDs in to. Prose alone wakes nobody. Check for "Posted #". Send only new evidence or a clear action. A failure is a message, never a result. Before parking, read once for new requests. Call swarm_wait alone at the end of a member turn. No polling. The coordinator ends its turn normally to release its slot.
 
 ## role: worker
 

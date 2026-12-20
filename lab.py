@@ -19,6 +19,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+from Swarmstead import control
+
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "lab.json").read_text(encoding="utf-8-sig"))
 
@@ -331,14 +333,17 @@ def managed(args, **kwargs):
 
 
 @contextlib.contextmanager
-def serve(pi=False, *, output=ROOT):
+def serve(pi=False, *, output=ROOT, slot_config=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     key = secrets.token_hex(24)
     ctx = int(setting("piContext", "UE_SWARM_PI_CONTEXT") if pi else
               setting("benchmarkContext", "UE_SWARM_BENCH_CONTEXT"))
-    slots = 1 if pi else BENCH_SLOTS
+    config = control.validate(slot_config if slot_config is not None else control.settings(ROOT)) if pi else None
+    slots = config["slots"] if pi else BENCH_SLOTS
+    if pi:
+        ctx = slots * control.context(config, ctx)
     if ctx < (16384 if pi else 8192) or ctx % slots:
         raise ValueError("Use at least 16384 Pi tokens or 8192 benchmark tokens divisible by slots.")
     env = child_env()
@@ -364,8 +369,17 @@ def serve(pi=False, *, output=ROOT):
             time.sleep(.5)
         else:
             raise TimeoutError(f"Model did not become ready. See {log}")
-        say("Model ready.")
-        yield SimpleNamespace(port=port, key=key, ctx=ctx // slots, slots=slots)
+        if pi:
+            info, _ = request(port, "/slots", headers={"Authorization":"Bearer "+key}, timeout=5)
+            if (not isinstance(info, list) or len(info) != slots or
+                {s.get("id") for s in info} != set(range(slots))):
+                raise RuntimeError("Unexpected llama.cpp slot count. Check Swarm Control.")
+            actual = min(int(s["n_ctx"]) for s in info)
+            if actual < 16384:
+                raise RuntimeError("Less than 16K per Pi slot available. Reduce the number of slots.")
+            ctx = min(actual, ctx // slots) * slots
+        say("Model ready. Context per slot:", ctx // slots)
+        yield SimpleNamespace(port=port, key=key, ctx=ctx // slots, slots=slots, slot_config=config)
 
 
 def prepare_workspace(folder):
@@ -397,8 +411,9 @@ def prepare_workspace(folder):
     if dot.resolve() != dot.absolute():
         raise RuntimeError("Refusing redirected Pi settings.")
     policy = json.loads((ROOT / ".pi/swarm.json").read_text(encoding="utf8"))
-    if policy["maxActiveTurns"] != 1 or policy["merge"] != "user":
-        raise ValueError("Pi requires one active turn and user-controlled merges.")
+    if policy.get("merge") != "user":
+        raise ValueError("Pi requires user-controlled merges.")
+    policy["maxActiveTurns"] = control.settings(ROOT)["slots"]
     save(dot / "swarm.json", policy)
     write(dot / "example.json", (ROOT / ".pi/example.json").read_text(encoding="utf8"))
 
@@ -436,7 +451,12 @@ def pi_command(profile, server, *, tools=True, mcp_enabled=False):
     if not mcp_enabled:
         args.append("--no-mcp")
     if tools:
-        args.extend(["-e", str(EXT / "src/index.ts")])
+        config = getattr(server, "slot_config", None) or control.settings(ROOT)
+        if getattr(server, "slots", config["slots"]) != config["slots"]:
+            raise ValueError("Pi slot count disagrees with the local model server.")
+        env.update(LAB_SLOT_CONFIG=json.dumps(config), LAB_MODEL_PORT=str(server.port),
+                   LAB_PINBOARD=str(ROOT / "Pinboard.json"), LAB_CHARACTER="Rowan")
+        args.extend(["-e", str(EXT / "src/index.ts"), "-e", str(ROOT / "slot-hook.ts")])
     else:
         args.extend(["--no-tools", "--no-session"])
     return args, env
@@ -450,6 +470,16 @@ def confirm(message, word):
 
 def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, probe=False, task_plan=None):
     from Swarmstead import studio
+    if tools and not probe:
+        control.ensure(ROOT)
+        policy_file = folder / ".pi/swarm.json"
+        if policy_file.is_file() and hasattr(server, "slots"):
+            policy = json.loads(policy_file.read_text(encoding="utf-8-sig"))
+            if policy.get("merge") != "user" or policy_file.resolve() != policy_file:
+                raise ValueError("Unexpected workspace policy or path.")
+            if policy.get("maxActiveTurns") != server.slots:
+                policy["maxActiveTurns"] = server.slots
+                save(policy_file, policy)
     runtime = ROOT / "pi-profile/runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=runtime, ignore_cleanup_errors=True) as tmp:
@@ -475,7 +505,9 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
         close = None
         if tools and not os.getenv("SWARM_NO_DASHBOARD"):
             try:
-                close = studio.watch_pi(folder, quiet=bool(os.getenv("SWARM_NO_OPEN")))
+                close = studio.watch_pi(folder, quiet=bool(os.getenv("SWARM_NO_OPEN")),
+                                        slots=getattr(server,"slot_config",None), context=server.ctx,
+                                        board_root=ROOT)
             except OSError as exc:
                 say("Dashboard unavailable:", exc)
         try:
@@ -537,6 +569,10 @@ def unreal():
 def main(argv):
     if sys.version_info < (3, 11):
         raise RuntimeError("Python 3.11+ required")
+    if argv == ["control"]:
+        from Swarmstead.control_window import open_window
+        control.ensure(ROOT)
+        return open_window(ROOT, int(setting("piContext", "UE_SWARM_PI_CONTEXT")))
     if len(argv) != 1 or argv[0] not in ("install", "test", "review", "check", "unreal", "pi", "pi-mcp", "chat", "probe", "tasks", "edit-tasks"):
         raise ValueError("Choose install, test, review, check, unreal, pi, pi-mcp, chat, probe, tasks or edit-tasks.")
     mode = argv[0]
@@ -564,7 +600,7 @@ def main(argv):
         if mode != "chat":
             confirm(f"Pi and its workers can execute commands as you. Trusted tasks only. Folder: {folder}", "TOOLS")
             prepare_workspace(folder)
-        with serve(True) as server:
+        with serve(True, slot_config=control.DEFAULT if mode=="chat" else None) as server:
             return interactive(server, folder if mode != "chat" else ROOT, tools=mode != "chat",
                                mcp_enabled=mode == "pi-mcp", task_plan=task_plan)
     if not os.getenv("SWARM_NO_DASHBOARD"):

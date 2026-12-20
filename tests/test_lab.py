@@ -144,7 +144,8 @@ class LabTests(unittest.TestCase):
             git(work, "merge-base", "--is-ancestor", "HEAD", team)
         self.assertEqual(start, git(repo, "rev-parse", "HEAD"))
         self.assertEqual("2", git(repo, "rev-list", "--count", start+".."+team))
-        self.assertEqual(1,studio.read_json(repo/".pi/swarm.json")["maxActiveTurns"])
+        self.assertEqual(lab.control.settings(lab.ROOT)["slots"],
+                         studio.read_json(repo/".pi/swarm.json")["maxActiveTurns"])
 
     def test_refuse_unrelated_files(self):
         (self.d/"personal.txt").touch()

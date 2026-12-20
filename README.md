@@ -72,7 +72,26 @@ Use SWARM_NO_OPEN=1 to suppress browser launch or SWARM_NO_DASHBOARD=1 for plain
 
 ## Coordination
 
-One Pi slot gets 32,768 tokens by default. The project policy admits one active turn including the coordinator. This avoids competing requests and preserves context on a single GPU. The shorter benchmark keeps two independent slots of 4,096 tokens each. Runtime prompts use PI_SWARM_MD. Policy goes into the actual working directory's .pi/swarm.json. The launcher refreshes that file and .pi/example.json from the lab on each tools launch. Edit the lab templates to customise.
+### Choosing slots
+
+Double-click **Swarm Control.cmd** or run **Lab.cmd control**. This opens a local editor using Windows Python's bundled Tk. Set the number of slots and the context per slot, then select Auto or a slot number beside each portrait. Save slots and start a new Pi session. The launcher keeps the current run's settings fixed.
+
+- The default uses one 32,768-token slot. The two-slot preset reserves slot 1 for Rowan and Alder and leaves slot 2 for Auto. At the default budget that gives 16,384 tokens each. Prefer the single slot for longer tasks.
+- Untick a slot under Open to Auto to reserve it for named agents. Keep at least one slot open for unassigned members. Several characters can share a slot and may queue for it. A reservation can sit idle. For more flexible scheduling leave all slots open and all agents on Auto.
+- The portraits describe possible roles. The task plan determines who participates. For a custom member, type e.g. @builder=2, @qa=1 in the overrides field. An ID wins over a portrait. The live cards show eligible slots. They do not measure current occupancy.
+- Auto context splits piContext across the selected slots, with a 16,384-token minimum each. Three or more slots or larger manual contexts can exceed the default budget. If startup fails or inference slows, lower the count or context. The Pi launcher checks the server capacity, sets the profile context per slot and writes maxActiveTurns to match the number of slots in the working folder's .pi/swarm.json. The limit applies across the team and cannot guarantee fair scheduling within a shared slot. Benchmarks retain two independent slots and chat retains one.
+
+### Pinboard
+
+Open **Swarm Control.cmd**, select **Pinboard**, choose Everyone, a character or an @member-id, enter a note and click Save pin. Select a note to edit or remove it. Use Reload to pick up edits from another window. A live dashboard can also append a note in browsers that offer a local file picker. Choose the lab's Pinboard.json. Older dashboards keep their original layout.
+
+Save up to 12 short notes, 500 characters per note and 2,400 total. Each participating Pi agent receives applicable notes with its next model request. Pins do not wake parked agents, interrupt an ongoing request or grant tool access. Put actionable work in Tasks.md. Notes apply to future sessions including self-improvement until removed. Everyone with access to reports can see all pins in local run history. Keep secrets out.
+
+The editor creates two private Git-ignored UTF-8 files in the lab root. SwarmSlots.json stores slots, perSlot (0 means Auto), auto (a list of slot numbers starting at 1) and assignments (a mapping from character or @id to slot). Pinboard.json contains the format and pins. Avoid hand edits while saving in the editor. An invalid configuration blocks launch. During a run, a malformed board causes Pi to skip the notes until repaired.
+
+### Handoffs
+
+Runtime prompts use PI_SWARM_MD. The launcher refreshes the workspace policy and .pi/example.json from the lab on each tools launch. Edit the lab templates to customise.
 
 Each worker claims a narrow scope, rebases, tests, fast-forwards the local team branch and checks ancestry. Only a proven LANDED post wakes the verifier for the new SHA. A failed retry becomes BLOCKED for the coordinator. A verifier reports defects as messages and sends a result to the coordinator only after running checks at the current tip. Only explicit recipients or mentions wake members. The all-parked nudge and triage remain enabled. The overlay guides the model and cannot guarantee compliance. If a push fails, check the command error and Git Bash availability. Never force-push a team branch.
 
@@ -81,3 +100,5 @@ Each worker claims a narrow scope, rebases, tests, fast-forwards the local team 
 Model requests use a random loopback port and an ephemeral key. The generated profile has one provider and stores an environment reference. Node startup limits ordinary TCP connections to configured loopback ports and permits local named pipes. Pi startup network checks are off. No telemetry service is configured. Shell tools, native programs, editor plugins, account actions and manually invoked commands can still access files or networks with your Windows rights. Use trusted plans and an OS-level network restriction or disconnected account if isolation is required. Keep auth, run folders, worktrees, snapshots and logs private. Text may include excerpts or credentials. Local reports are untrusted output.
 
 Run `python -m unittest discover -s tests -v` and `node --experimental-strip-types tests/overlay.mjs` from the lab. The latter loads the installed extension's policy and prompt parser directly.
+
+Run **node --experimental-strip-types tests/slots.mjs** to check routing and live note delivery without starting the model.
