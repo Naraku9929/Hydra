@@ -19,7 +19,7 @@
     return members.filter(m=>m.role!=='monitor').map((m,j)=>{
       let i = m.role==='coordinator'?0:m.role==='verifier'?3:
         /qa|test/i.test(m.id)?1:/(^|-)ui($|-)|design/i.test(m.id)?7:
-        /core|cpp|combat/i.test(m.id)?2:/perf/i.test(m.id)?9:4
+        /core|cpp|combat/i.test(m.id)?2:/perf/i.test(m.id)?9:m.id==='docs'?11:4
       if(used.has(i)) i=[5,6,7,8,9,2,1,4,11,10].find(k=>!used.has(k))??(12+j)
       used.add(i)
       const [name,trait]=cast[i%cast.length]

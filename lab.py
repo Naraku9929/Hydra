@@ -385,7 +385,7 @@ def prepare_workspace(folder):
         git("init", "-q", "-b", "main")
         git("config", "--local", "user.name", "Swarmstead")
         git("config", "--local", "user.email", "swarmstead@localhost.invalid")
-        write(folder / ".gitignore", ".pi/\n")
+        write(folder / ".gitignore", ".pi/\n__pycache__/\n*.py[cod]\n.pytest_cache/\n")
         git("add", "--", ".gitignore")
         git("commit", "-qm", "Initialize isolated Pi playground")
     if Path(git("rev-parse", "--show-toplevel")).resolve() != folder.resolve():
@@ -448,7 +448,7 @@ def confirm(message, word):
         raise RuntimeError("Cancelled.")
 
 
-def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, probe=False):
+def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, probe=False, task_plan=None):
     from Swarmstead import studio
     runtime = ROOT / "pi-profile/runtime"
     runtime.mkdir(parents=True, exist_ok=True)
@@ -456,6 +456,14 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
         args, env = pi_command(Path(tmp), server, tools=tools, mcp_enabled=mcp_enabled)
         if extra and tools:
             args.extend(["-e", str(extra)])
+        if task_plan is not None:
+            if not tools or probe or mcp_enabled:
+                raise ValueError("Task plans require the standard local tools profile.")
+            # Pi handles this initial command through the same interactive approval as typed plans.
+            # Only the generated filename reaches argv. Keep the private plan in the temporary profile.
+            path = Path(tmp) / "tasks.json"
+            save(path, task_plan)
+            args.append("/swarm plan " + Path(os.path.relpath(path, folder)).as_posix())
         if probe:
             rpc = subprocess.run(args + ["--mode", "rpc", "--no-session"],
                                  input='{"type":"get_commands"}\n', capture_output=True,
@@ -472,7 +480,8 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
                 say("Dashboard unavailable:", exc)
         try:
             if tools:
-                say("Working directory:", folder, "| Try /swarm plan .pi/example.json")
+                hint = "Review the task plan in Pi." if task_plan else "Try /swarm plan .pi/example.json"
+                say("Working directory:", folder, "|", hint)
             with managed(args, env=env, cwd=folder) as child:
                 if child.wait():
                     raise RuntimeError(f"Pi exited {child.returncode}")
@@ -528,8 +537,8 @@ def unreal():
 def main(argv):
     if sys.version_info < (3, 11):
         raise RuntimeError("Python 3.11+ required")
-    if len(argv) != 1 or argv[0] not in ("install", "test", "review", "check", "unreal", "pi", "pi-mcp", "chat", "probe"):
-        raise ValueError("Choose install, test, review, check, unreal, pi, pi-mcp, chat or probe.")
+    if len(argv) != 1 or argv[0] not in ("install", "test", "review", "check", "unreal", "pi", "pi-mcp", "chat", "probe", "tasks", "edit-tasks"):
+        raise ValueError("Choose install, test, review, check, unreal, pi, pi-mcp, chat, probe, tasks or edit-tasks.")
     mode = argv[0]
     say("Swarmstead", mode, datetime.datetime.now().isoformat(timespec="seconds"))
     if mode == "install":
@@ -542,13 +551,22 @@ def main(argv):
     if mode == "probe":
         with tempfile.TemporaryDirectory() as tmp:
             return interactive(SimpleNamespace(port=1, key="probe", ctx=32768), Path(tmp), probe=True)
-    if mode in ("pi", "pi-mcp", "chat"):
+    task_plan = None
+    if mode in ("tasks", "edit-tasks"):
+        from Swarmstead import tasks
+        if mode == "edit-tasks":
+            subprocess.Popen([str(Path(os.environ["SystemRoot"]) / "System32/notepad.exe"),
+                              str(tasks.private_file(ROOT))])
+            return
+        task_plan = tasks.prepare(ROOT)
+    if mode in ("pi", "pi-mcp", "chat", "tasks"):
         folder = ROOT / "pi-playground"
         if mode != "chat":
             confirm(f"Pi and its workers can execute commands as you. Trusted tasks only. Folder: {folder}", "TOOLS")
             prepare_workspace(folder)
         with serve(True) as server:
-            return interactive(server, folder if mode != "chat" else ROOT, tools=mode != "chat", mcp_enabled=mode == "pi-mcp")
+            return interactive(server, folder if mode != "chat" else ROOT, tools=mode != "chat",
+                               mcp_enabled=mode == "pi-mcp", task_plan=task_plan)
     if not os.getenv("SWARM_NO_DASHBOARD"):
         subprocess.run([sys.executable, "-I", "-X", "utf8", "-u", str(ROOT / "Swarmstead/run.py"),
                         "--timing" if mode == "test" else "--review"], check=True)

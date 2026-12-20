@@ -6,6 +6,42 @@ Set UE_SWARM_HOME to the directory of your existing lab with cuda/llama-server.e
 
 The kit uses your existing Python 3.11+, Git for Windows, Node 22.19+, Pi 1.10.0, the pinned pi-swarm package and local llama.cpp b13494 installation. No pip packages or downloads are needed. Close other lab sessions before starting. Keep the model, archives, CUDA files and installed npm dependencies where they are.
 
+## Your own tasks
+
+1. Double-click **Edit Tasks.cmd** to open the lab's private `Tasks.md` in Notepad. Save your prompt below the comment. Alternatively leave the template alone and **Run Tasks.cmd** will ask for a one-off prompt.
+2. Use plain text for one job. For a checklist, add shared context and one item per line. Bullets, numbered lists, and Markdown checkboxes work. Indent continuation lines. For example
+
+   ```markdown
+   Build a command-line calculator in Python using the standard library.
+   - [ ] Add integer addition and subtraction to calc.py.
+   - [ ] Write unit tests for negative numbers.
+   - [ ] Document usage in README.md.
+   ```
+
+3. Double-click **Run Tasks.cmd** (or run `Lab.cmd tasks`). Check the proposed assignments, then type `TOOLS` only if you trust the tasks to run with your Windows permissions. The launcher opens Pi with MCP off. In Pi, review the plan, edit a brief if needed, then select **Start** or press Escape to cancel. Keep the T01, T02 etc. prefixes when editing so the dashboard can match updates. Swarmstead opens after the swarm starts. Use `/swarm stop` in Pi to halt it.
+4. The work starts from committed files in the separate `pi-playground` repository. Inspect the local team branch `swarm/<run-id>/main` and its tests before choosing whether to merge. The launcher never automatically merges. Tick completed items yourself with `- [x]` to skip them on later runs. It leaves your source list unchanged.
+
+The plan is generated locally using keyword rules for testing, documentation, UI, performance and general development. Related items share a worker. Pi adds the coordinator and monitor. The verifier has a read-only checkout. Keep batches below 30 items and 6,000 active characters. The task file is Git-ignored. Run folders and saved reports can contain task text and agent messages, so keep secrets out of prompts.
+
+The live checklist uses the approved worker briefs. Select an owner to filter activity. **Landed** means a worker reported a full commit ID. **Verified** requires all task landings, a verifier PASS matching the final team commit and a successful run. These are board reports, not independent code audits. Missing evidence stays unconfirmed. A blocked row includes the reason when reported. The progress bar counts verified items.
+
+## Self-improvement
+
+Run **Self Improve.cmd** in the updated lab folder. Use **Self Improve.cmd --check** in Command Prompt to preview the next issue offline without launching the model. This replaces the separate self-review kit. It does not read your normal Tasks.md.
+
+The first backlog is limited to interpreting task lists in Swarmstead/tasks.py. The launcher runs the examples in improve_checks.py, picks the first failing case, and keeps previously passing cases in the acceptance tests. It exits if all checks pass. Add a focused ParserChecks method with a plain English docstring and an assertion to extend this backlog. Run again after an accepted change to tackle the next failing case.
+
+1. Type TOOLS to start a fresh, source-only Git snapshot with one builder, one read-only verifier, and the existing coordinator and monitor. Keep worktrees enabled and review the plan in Pi. The extension has a 30-minute time limit for these runs. Only use trusted tasks because shell commands run as your Windows account.
+2. When finished, quit Pi. See snapshots/improve-.../review.txt for the outcome. A stopped or early run, missing or stale sign-off, unexpected path, changed main checkout, merge conflict or invalid Python prevents patch export.
+3. Read the entire candidate.patch before typing TEST. This executes proposed code with your permissions in a clean test copy. Check for unrelated behaviour and changes that simply hard-code the examples. There is no Windows sandbox.
+4. Type APPLY only to install the tested change and commit it on the local improvement branch. Enter without the word cancels each step. No automatic push, merge to main or repeating background run occurs. A cancelled proposal stays in the snapshot for manual inspection.
+
+## Evidence and recovery
+
+A landing report must come from the task owner and include a full Git commit ID. In a task run, every row needs an owner and a landing. A final verifier result must match the team tip. An unscoped verifier BLOCKED invalidates the sign-off and flags all rows. The dashboard counts reported landings separately from verified work. The progress bar reflects verification. For ordinary swarms these are board reports. The self-improvement launcher separately checks the Git references, candidate files and tests.
+
+Use /swarm board and /swarm status to inspect a stalled team. Ask the owner of an unlanded commit to rebase, test, and fast-forward the local team branch, then post LANDED with the full SHA and task ID. Keep your own main checkout unchanged. Ask the verifier to check the latest team tip in its own checkout and post a result to the coordinator. After a refused finish, look for missing evidence and assign one repair. Never provide a placeholder blocker to finish. Use /swarm stop if the run cannot recover. A stopped run is preserved for inspection.
+
 ## Starting the lab
 
 - Double-click **Repair installation.cmd** for offline verification. This checks four original SHA-256 digests, installed paths and versions. It cannot fetch or repair missing files. Restore them from your trusted original media.

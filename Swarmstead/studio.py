@@ -140,6 +140,7 @@ class Mirror:
         self.ids = {m["id"]: i for i, m in enumerate(team)}
         self.team, self.states, self.spent = team, {}, {}
         self.posts = []
+        self.checklist = None
         self.goal = clean(plan.get("goal") or plan.get("task") or "Swarm task", 2000)
         roles = [m["role"].title() if m["id"] == m["role"] else
                  f"{m['id']} ({m['role']})" for m in team]
@@ -149,6 +150,10 @@ class Mirror:
         feed.emit("crew", roles=roles, members=[dict(id=m["id"], role=m["role"]) for m in team])
         feed.emit("plan", n=1, total=1)
         feed.emit("round", title="Pi swarm", mode="swarm", questions=tasks, sources=[], roles=roles)
+
+        if str(plan.get("id", "")).startswith("tasks-"):
+            from Swarmstead.checklist import Checklist
+            self.checklist = Checklist(team, feed, clean, plan.get("goal", ""))
 
     def board(self, final):
         for row in self.tail.rows(self.run / "board.jsonl", final):
@@ -164,6 +169,8 @@ class Mirror:
             refs = dest if isinstance(dest, list) else [dest]
             targets = [clean(x).lstrip("@") for x in refs] + re.findall(r"@([\w-]+)", text)
             to = [self.ids[x] for x in dict.fromkeys(targets) if x in self.ids and x != who]
+            if self.checklist:
+                self.checklist.post(i, kind, text)
             decision = kind == "result" and self.team[i]["role"] == "verifier"
             self.feed.emit("decision" if decision else "post", i=i, answer=text, tokens=0, to=to or ["board"])
 
@@ -202,6 +209,8 @@ class Mirror:
             if i is None:
                 continue
             state = clean(m.get("state") or m.get("status") or "unknown", 50)
+            if self.checklist and state in ("tool", "working"):
+                self.checklist.active(i)
             usage = m.get("usage")
             try:
                 spent = int(usage.get("output", usage.get("outputTokens"))) if isinstance(usage, dict) else None
@@ -224,12 +233,28 @@ class Mirror:
         page += "<h1>Swarm results</h1><p>" + html.escape(self.goal) + "</p><pre>"
         page += html.escape("\n\n".join(self.posts)) + "</pre><h2>Results</h2><pre>"
         page += html.escape(json.dumps(results, indent=2, ensure_ascii=False)) + "</pre>"
+        from Swarmstead.checklist import completed
+        ok = completed(results)
+        reason = ""
+        if self.checklist:
+            self.checklist.finish(results, ok)
+            reason = self.checklist.reason
+        if not ok and isinstance(results, dict):
+            early = results.get("earlyFinish")
+            stopped = results.get("cannotGoOn")
+            if isinstance(early, dict):
+                reason = "Early finish. " + clean(early.get("unmet") or early.get("blocker"))
+            elif isinstance(stopped, dict):
+                reason = "Blocked. " + clean(stopped.get("reason") or stopped.get("missing"))
+            else:
+                reason = "Run stopped. " + clean(results.get("summary") or results.get("outcome"))
+        review = ok and bool(reason)
+        title = "Stopped" if not ok else "Review needed" if review else "Complete"
+        page = page.replace("<h1>Swarm results</h1>", "<h1>" + title + "</h1><p>" +
+                            html.escape(reason) + "</p>", 1)
         (self.feed.out / "results.html").write_text(page, encoding="utf8")
-        outcome = results.get("outcome", results.get("status")) if isinstance(results, dict) else None
-        blocked = isinstance(results, dict) and bool(results.get("earlyFinish") or results.get("cannotGoOn"))
-        ok = outcome in ("done", "completed", "success") and not blocked
-        self.feed.emit("done" if ok else "error", href="results.html",
-                       msg="Run blocked" if blocked else "Outcome: " + clean(outcome or "unconfirmed"))
+        self.feed.emit("done" if ok else "error", href="results.html", review=review,
+                       msg=reason or ("Run complete" if ok else "Outcome unconfirmed"))
 
 
 def watch_pi(cwd, runs=None, quiet=False):
@@ -259,6 +284,8 @@ def watch_pi(cwd, runs=None, quiet=False):
                 mirror.finish(results)
             elif closing or not run.is_dir():
                 mirror.scan(final=True)
+                if mirror.checklist:
+                    mirror.checklist.finish({}, False)
                 mirror.feed.emit("error", msg="Pi closed before results were available")
             else:
                 mirror.scan()

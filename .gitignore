@@ -25,3 +25,4 @@ snapshots/
 local/
 Swarmstead/UE59-Documentation.html
 *.bundle
+/Tasks.md
