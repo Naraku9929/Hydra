@@ -32,10 +32,16 @@ def parse(source):
     context, items = [], []
     current = None
     seen_list = False
+    skip_indent = None
     for line in source.splitlines():
         line = line.rstrip()
         if not line:
             continue
+        indent = len(line.expandtabs(4)) - len(line.lstrip().expandtabs(4))
+        if skip_indent is not None:
+            if indent > skip_indent:
+                continue
+            skip_indent = None
         match = ITEM.match(line)
         text = (match[1] if match else line).strip()
         box = BOX.match(text)
@@ -43,6 +49,7 @@ def parse(source):
             seen_list = True
             current = None
             if box and box[1].lower() == "x":
+                skip_indent = indent
                 continue
             text = box[2].strip() if box else text
             if not text:
@@ -54,7 +61,7 @@ def parse(source):
                 current.append(text)
         else:
             context.append(text)
-    if not seen_list and context:
+    if not seen_list and any(not re.match(r"^#{1,6}(?:\s|$)", s) for s in context):
         items, context = [context], []
     if seen_list and not items:
         raise ValueError("All items are checked. Add an open task in Tasks.md.")

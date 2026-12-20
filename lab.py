@@ -385,7 +385,7 @@ def prepare_workspace(folder):
         git("init", "-q", "-b", "main")
         git("config", "--local", "user.name", "Swarmstead")
         git("config", "--local", "user.email", "swarmstead@localhost.invalid")
-        write(folder / ".gitignore", ".pi/\n")
+        write(folder / ".gitignore", ".pi/\n__pycache__/\n*.py[cod]\n.pytest_cache/\n")
         git("add", "--", ".gitignore")
         git("commit", "-qm", "Initialize isolated Pi playground")
     if Path(git("rev-parse", "--show-toplevel")).resolve() != folder.resolve():

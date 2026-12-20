@@ -1,32 +1,42 @@
-"""Show the approved plan and board evidence without changing Pi's files."""
+"""Reflect board evidence for the complete approved checklist, without editing Pi files."""
 import re
 
 SHA = r"(?:[a-f0-9]{64}|[a-f0-9]{40})\b"
 STATUS = re.compile(r"^(?:@[\w-]+[,:]?\s+)*(START|LANDED|BLOCKED|PASS)\b", re.I)
+ITEM = re.compile(r"^(T\d{2})\.\s+(.+)$", re.M)
+
+
+def completed(results):
+    return (isinstance(results, dict)
+            and results.get("outcome", results.get("status")) in ("done", "completed", "success")
+            and not results.get("earlyFinish") and not results.get("cannotGoOn"))
 
 
 class Checklist:
-    def __init__(self, team, feed, clean):
+    def __init__(self, team, feed, clean, goal=""):
         self.feed = feed
         self.rows = {}
         self.passed = None
         self.verifiers = set()
+        self.reason = ""
+        self.verified = False
+        self.landings = {}
         for i, member in enumerate(team):
             if member["role"] == "verifier":
                 self.verifiers.add(i)
             if member["role"] != "worker":
                 continue
-            for line in str(member.get("brief", "")).splitlines():
-                match = re.match(r"^(T\d{2})\.\s+(.+)", line.strip())
-                if match:
-                    key, title = match.groups()
-                    if key in self.rows:
-                        self.rows[key].update(state="Conflict", owner=None)
-                    else:
-                        self.rows[key] = dict(key=key, title=clean(title, 6000), owner=i,
-                                              state="Queued", detail="")
-        if self.rows:
-            feed.emit("checklist", items=[dict(self.rows[k]) for k in sorted(self.rows)])
+            for key, title in ITEM.findall(str(member.get("brief", ""))):
+                if key in self.rows:
+                    self.rows[key].update(state="Conflict", owner=None, detail="Duplicate task ID")
+                else:
+                    self.rows[key] = dict(key=key, title=clean(title, 6000), owner=i,
+                                          state="Queued", detail="")
+        # A brief edited out of the plan must not silently reduce the total.
+        for key, title in ITEM.findall(str(goal)):
+            self.rows.setdefault(key, dict(key=key, title=clean(title, 6000), owner=None,
+                                           state="Conflict", detail="Missing task owner"))
+        feed.emit("checklist", items=[dict(self.rows[k]) for k in sorted(self.rows)])
 
     def change(self, row, state, detail=""):
         if row["state"] != state or row["detail"] != detail:
@@ -34,7 +44,6 @@ class Checklist:
             self.feed.emit("progress", key=row["key"], state=state, detail=detail)
 
     def active(self, i):
-        # Only infer a specific task when this worker has exactly one pending item.
         pending = [r for r in self.rows.values() if r["owner"] == i and r["state"] != "Landed"]
         if len(pending) == 1 and pending[0]["state"] == "Queued":
             self.change(pending[0], "Working")
@@ -45,33 +54,55 @@ class Checklist:
             return
         verb = match[1].upper()
         rest = text[match.end():].lstrip(" :,-")
-        sha = re.match(SHA, rest, re.I)
-        if i in self.verifiers:
-            if kind == "result" and verb == "PASS" and sha:
-                self.passed = sha[0].lower()
+        sha = re.match(SHA, rest.removeprefix("#"), re.I)
+        verifier = i in self.verifiers
+        if verifier:
+            if verb == "PASS" and kind == "result":
+                self.passed = sha[0].lower() if sha else None
             if verb != "BLOCKED":
                 return
-        owned = [r for r in self.rows.values() if r["owner"] == i or i in self.verifiers]
+        owned = [r for r in self.rows.values() if r["owner"] is not None and (verifier or r["owner"] == i)]
         ids = set(re.findall(r"\bT\d{2}\b", rest.upper()))
-        for row in owned:
-            if row["key"] not in ids and (ids or len(owned) != 1):
-                continue
-            if verb == "BLOCKED":
+        targets = [r for r in owned if r["key"] in ids]
+        if verb == "BLOCKED":
+            if verifier or owned:
                 self.passed = None
-                self.change(row, "Blocked", rest[:350])
+            if not targets:
+                targets = owned
+        elif not ids and len(owned) == 1:
+            targets = owned
+        for row in targets:
+            key = row["key"]
+            if verb == "BLOCKED":
+                last = self.landings.get(key, "")
+                evidence = ("Last landing " + last[:10] + " · ") if last else ""
+                self.change(row, "Blocked", evidence + (rest[:350] or "Needs clarification"))
             elif verb == "START":
                 self.passed = None
                 self.change(row, "Working")
             elif verb == "LANDED" and sha:
                 self.passed = None
+                self.landings[key] = sha[0].lower()
                 self.change(row, "Landed", sha[0][:10])
 
     def finish(self, results, ok):
         branch = results.get("branch") if isinstance(results, dict) else None
         tip = branch.get("commit") if isinstance(branch, dict) else None
-        verified = ok and self.passed and self.passed == str(tip).lower()
+        ok = ok and completed(results)
+        missing = [key for key, row in self.rows.items()
+                   if row["owner"] is None or row["state"] != "Landed" or key not in self.landings]
+        if not ok:
+            self.reason = "Run stopped or ended early"
+        elif not self.rows:
+            self.reason = "No numbered tasks found in the plan"
+        elif missing:
+            self.reason = "Missing or disputed landings for " + ", ".join(missing)
+        elif not self.passed or self.passed != str(tip).lower():
+            self.reason = "No current verifier PASS for the final team commit"
+        else:
+            self.verified = True
         for row in self.rows.values():
-            if verified and row["state"] == "Landed":
+            if self.verified:
                 self.change(row, "Verified", self.passed[:10])
             elif row["state"] in ("Queued", "Working"):
                 self.change(row, "Unconfirmed" if ok else "Stopped")

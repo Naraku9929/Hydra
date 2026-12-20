@@ -140,17 +140,16 @@ function updateItem(e){
   item.status.textContent=(e.state==='Verified'?'✓ ':'')+e.state
   item.detail.textContent=e.detail||''
 }
+let taskRun=false
 function tally(){
-  const states=Array.from(taskRows.values(),entry=>entry.row.dataset.state)
-  const count=s=>states.filter(x=>x===s).length
-  const verified=count('Verified'), landed=count('Landed'), blocked=count('Blocked')
-  $('counts').textContent=[verified+' / '+states.length+' verified',landed&&landed+' landed',blocked&&blocked+' blocked'].filter(Boolean).join('  ·  ')
-  $('fill').style.width=100*(landed+verified)/states.length+'%'
-  $('step').textContent='Swarm tasks  /  '+(landed+verified)+' of '+states.length+' landed'
-  if(ended&&verified!==states.length&&$('status').textContent==='Complete'){
-    $('status').textContent='Review needed'
-    $('task').textContent='Review unverified tasks'
-  }
+  const rows=Array.from(taskRows.values())
+  const count=state=>rows.filter(x=>x.row.dataset.state===state).length
+  const verified=rows.filter(x=>x.row.dataset.state==='Verified'&&x.detail.textContent.trim()).length
+  const landed=count('Landed')+verified, blocked=count('Blocked')
+  $('counts').textContent=[verified+' / '+rows.length+' verified',landed+' landed',blocked&&blocked+' blocked'].filter(Boolean).join('  ·  ')
+  $('fill').style.width=(rows.length?100*verified/rows.length:0)+'%'
+  $('step').textContent='Swarm tasks  /  '+verified+' of '+rows.length+' verified'
+  return rows.length>0&&verified===rows.length
 }
 let live=false
 function eventRow(e){
@@ -189,9 +188,25 @@ if(k=='score'){if(e.mode=='timing'){$('blind').textContent=e.solo+'/8';$('guided
 else{let s=scores[e.mode];s[0]+=e.score;s[1]+=e.n;$(e.mode).textContent=s.join('/')}
 let text=e.score+'/'+e.n+' correct · '+(e.answer||'Invalid format')+' · Key '+e.truth
 $('notice').textContent=text;note(e,e.title+' · '+$('mode').textContent,text);$('fill').style.width=100*round/total+'%'}
-if(k=='done'||k=='error'){ended=true;document.body.classList.remove('running');$('status').textContent=k=='done'?'Complete':'Stopped';$('cardtitle').textContent=k=='done'?'Last task':'Run interrupted'
-crew.forEach((a,j)=>state(j,k=='done'?'Finished':'Stopped',k=='done'?'✓':'!'));if(k=='done'){$('fill').style.width='100%';$('report').href=e.href;$('report').hidden=false;$('step').textContent=round+' OF '+total+' ROUNDS COMPLETE';$('task').textContent='Run complete';note(e,'Run complete','Results saved on this PC')}
-else{if(e.href==='results.html'){$('report').href=e.href;$('report').hidden=false};$('notice').textContent=e.msg;note(e,'Error',e.msg)}}
+if(k==='done'||k==='error'){
+  ended=true
+  document.body.classList.remove('running')
+  const failed=k==='error'
+  const review=!failed&&(e.review||(taskRun&&!tally()))
+  const title=failed?'Stopped':review?'Review needed':'Complete'
+  $('status').textContent=title
+  $('cardtitle').textContent=failed?'Run interrupted':review?'Evidence missing':'Last task'
+  $('task').textContent=failed?'Run stopped':review?'Review unverified tasks':'Run complete'
+  crew.forEach((a,j)=>state(j,failed?'Stopped':review?'Check evidence':'Finished',failed||review?'!':'✓'))
+  if(!failed&&!review&&!taskRun){
+    $('fill').style.width='100%'
+    $('step').textContent=round+' OF '+total+' ROUNDS COMPLETE'
+  }
+  if(e.href&&(!failed||e.href==='results.html')){$('report').href=e.href;$('report').hidden=false}
+  const description=failed||review?e.msg||'Check the final team commit and verifier result.':'Results saved on this PC'
+  if(failed||review)$('notice').textContent=description
+  note(e,title,description)
+}
 }
 setInterval(()=>{if(ended)return;$('clock').textContent=format(elapsed+(Date.now()-stamp)/1000);if(Date.now()-lastSignal>45000){$('status').textContent='Awaiting update';document.body.classList.remove('running')}},500)
 </script><script src="office.js"></script><script>
@@ -202,9 +217,9 @@ followFeed((event,animate)=>{
   lastSignal=Date.now()
   live=animate
   eventRow(event)
-  if(event.kind==='checklist')showChecklist(event.items)
+  if(event.kind==='checklist'){taskRun=true;showChecklist(event.items)}
   if(event.kind==='progress')updateItem(event)
-  if(taskRows.size&&['checklist','progress','done','error'].includes(event.kind))tally()
+  if(taskRun&&['checklist','progress','done','error'].includes(event.kind))tally()
   $('clock').textContent=format(elapsed)
 },()=>ended)
 </script></body></html>
