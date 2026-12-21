@@ -23,5 +23,9 @@ if (process.env.PI_SWARM_MEMBER && process.argv.includes('--append-system-prompt
   const me = roster(plan.members).find(m=>m.id===process.env.PI_SWARM_MEMBER)
   const i = process.argv.indexOf('--append-system-prompt')+1
   if(me) process.argv[i] += '\\nCharacter: '+me.name+'. '+me.trait+' Use your @id on the board.'
-  process.argv.push('--offline','--no-approve','--no-mcp','--no-context-files')
+  if(process.env.LAB_SLOT_CONFIG){
+    process.env.LAB_CHARACTER=me?.name||""
+    process.argv.push('-e',path.join(__dirname,'slot-hook.ts'))
+  }
+  process.argv.push('--offline' ,'--no-approve','--no-mcp','--no-context-files')
 }

@@ -48,37 +48,51 @@ details{border-bottom:1px dashed var(--line);padding:12px 0}summary{cursor:point
 @media(max-width:900px){#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:570px){#crew:has(.agent:nth-child(5)):not(:has(.agent:nth-child(6))){grid-template-columns:repeat(2,minmax(0,1fr))}.trait{font-size:11px}}
 
-#checklist{margin:19px 0 0}
-#checklist .head{padding:12px 17px}
-#checklist h2{display:flex;gap:10px;align-items:center}
-#checklist h2:before{content:'✓';background:#22644e;color:#fffadc;font:700 15px/21px Arial;text-align:center;width:21px;border-radius:4px}
-#items{max-height:354px;overflow:auto;padding:0 16px}
-.item{display:grid;grid-template-columns:40px minmax(0,1fr) 130px 112px;align-items:center;gap:12px;padding:11px 0;border-bottom:1px dashed #d5c9a7}
-.item:last-child{border-bottom:0}
-.item .index{font:600 17px Pixel,monospace;color:#65684e}
-.item .description,#questions{overflow-wrap:anywhere}
-.item .evidence{font-size:13px;color:#66654b}
-.item .owner{display:flex;align-items:center;gap:9px;background:none;border:0;padding:0;text-align:left}
-.owner:hover{text-decoration:underline}
-.owner .face{width:30px;flex:none;border-radius:3px;box-shadow:0 0 0 2px #47352f}
-.item .tag{text-align:center;background:#ede9d9;color:#655b41}
-.item[data-state="Blocked"] .tag{background:#ffe1ce;color:#9b311d}
-.item[data-state="Blocked"] .evidence{color:#9b311d}
-.item[data-state="Working"] .tag{background:#ffecad;color:#6c4611}
-.item[data-state="Landed"] .tag{background:#dbeaf6;color:#214f67}
-.item[data-state="Verified"] .tag{background:#ceecca;color:#155133}
-@media(max-width:640px){.item{grid-template-columns:36px minmax(0,1fr) auto;gap:8px}.item .description{grid-column:2/-1}.item .owner{grid-column:2}.owner .face{width:25px}#items{padding:0 11px}}
-</style></head>
+#questions{overflow-wrap:anywhere}
+#pins{margin-top:19px}
+#pins .head{padding:12px 17px;flex-wrap:wrap;gap:6px}
+#pool,.route{color:#235e4c;font-weight:700;font-size:13px}
+#slots{display:flex;flex-wrap:wrap;gap:8px;margin:12px 17px}
+#slots span{border:1px solid #b8bdab;border-radius:5px;padding:5px 9px;font:600 13px/1.3 "Segoe UI",sans-serif;background:#f5f3df;color:#384d42}
+#slots span[data-state="Busy"]{background:#215c4c;color:#fff9db;border-color:#153b30}
+#slots span[data-state="Unused"]{background:#fff1c7;color:#7a421c;border-color:#cb9355}
+.route{display:block;margin-top:4px}
+</style><link rel="icon" href="portraits.png"><link rel="stylesheet" href="board.css"></head>
 <body><header><div><div class="brand"><svg viewBox="0 0 18 18" shape-rendering="crispEdges"><path fill="#d7ec78" d="M1 3h6v2h2v4h3V7h-2V4h2V2h5v5h-2v2h-3v2h-2v5H8v-5H6V9H3V7H1Z"/><path fill="#6bb566" d="M1 5h3v2h3v2H3V7H1Zm14-1h2v3h-2v2h-3V7h3Z"/><path fill="#f6be62" d="M4 14h10v3H4Z"/></svg>Swarmstead</div><small>LOCAL WORKSHOP</small><div class="status"><span class="dot"></span><span id="status">Connecting</span></div><span id="clock">00:00</span></div></header>
 <main><div class="row"><div><div id="step" class="meta">LOCAL SWARM</div><h1 id="task">Preparing the workshop</h1></div><div class="numbers"><div class="score" id="baseline">Closed book<strong id="blind">—</strong></div><div class="score" id="assisted">With references<strong id="guided">—</strong></div><a class="action" id="report" hidden>View results ↗</a></div></div><div class="bar"><div id="fill"></div></div>
 <div class="farm"><canvas width="410" height="113" id="sky" aria-hidden="true"></canvas><div id="crew"></div></div>
-<section id="checklist" class="pane" hidden aria-labelledby="checktitle">
-<div class="head row"><h2 id="checktitle">Task list</h2><span id="counts" aria-live="polite" class="tag"></span></div>
-<div id="items"></div></section>
+<section id="pins" class="pane" hidden aria-labelledby="pinTitle">
+<div class="pinbar">
+<h2 id="pinTitle"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#a54432" d="m14 2 8 8-3 1-4 4-1 5-4-4-7 6 5-8-4-4 5-1 4-4z"/></svg>Task pinboard</h2>
+<span id="counts" aria-live="polite"></span>
+<div id="tools" hidden><button id="addPin">+ Shared note</button><button id="addTask">+ Add task</button></div>
+</div>
+<div id="slotRow"><div id="slots" aria-label="Model server activity"></div><span id="pool"></span></div>
+<div class="cork">
+<div id="cards"></div>
+<div id="checklist" hidden><div id="items" class="sheets"></div></div>
+<div id="draftBoard" hidden><div class="draftHeading">Next run</div><div id="drafts" class="sheets"></div></div>
+<div id="emptyBoard" hidden>Ready for your first task. Choose Add task to get started.</div>
+</div>
+<div id="pinHint"></div><div id="pinResult" role="status"></div>
+</section>
+<dialog id="composer" aria-labelledby="formTitle">
+<form id="pinForm">
+<h2 id="formTitle">Add task</h2>
+<p id="targetInfo"></p>
+<label id="recipient">Send to <select id="pinTo"></select></label>
+<label id="entryLabel" for="pinText">Task description</label>
+<textarea rows="5" id="pinText" maxlength="1000" required></textarea>
+<div id="pinSize"></div>
+<label id="wake"><input id="resume" type="checkbox"> Resume this worker if paused by the watchdog</label>
+<p id="formHint"></p>
+<p id="formError" role="alert"></p>
+<div class="dialogActions"><button type="button" id="cancelPin">Cancel</button><button id="pinSave" type="submit">Save</button></div>
+</form></dialog>
 <div class="office"><canvas id="office" width="1860" height="846" aria-label="Office view of the swarm agents"></canvas></div>
 <div class="cols"><section class="pane"><div class="head row"><h2 id="cardtitle">Current task</h2><span class="tag" id="mode">Starting</span></div><div class="body"><div id="notice"></div><div id="questions"></div><div id="sources"></div></div></section><section class="pane"><div class="head row"><h2 id="logtitle">Activity feed</h2><button id="filter">All agents</button></div><div id="log" role="log" aria-live="polite"></div></section></div>
-<footer><span>SmolSwarm 9B &nbsp; · &nbsp; Local model &nbsp; · &nbsp; <span id="capacity">2 request slots</span></span><span id="usage">0 output tokens</span></footer></main>
-<script src="cast.js"></script><script src="tiles.js"></script><script src="feed-reader.js"></script><script>
+<footer><span>SmolSwarm 9B &nbsp; · &nbsp; Local model &nbsp; · &nbsp; <span id="capacity">2 request slots</span></span><a href="../../UE59-Documentation.html" target="_blank">Browse the UE 5.9 reference ↗</a><span id="usage">0 output tokens</span></footer></main>
+<script src="routing.js"></script><script src="pinboard.js"></script><script src="cast.js"></script><script src="tiles.js"></script><script src="feed-reader.js"></script><script>
 const $=id=>document.getElementById(id), el=(tag,c,t)=>{let x=document.createElement(tag);x.className=c||'';x.textContent=t||'';return x}
 const c=$('sky'),ctx=c.getContext('2d');let seed=8
 const rand=()=>((seed=seed*16807%2147483647)/2147483647),box=(x,y,w,h,col)=>{ctx.fillStyle=col;ctx.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(h))}
@@ -97,7 +111,7 @@ for(let k of [0,1])for(let j=0;j<6;j++)pine(k*W+(k?-1:1)*rand()*20,90+rand()*18,
 for(let x=23;x<W-18;x+=40){let y=H-10;box(x,y,28,2,'#724832');box(x,y-1,30,1,'#ecc87e');for(let i of [0,14,28]){box(x+i,y-4,3,10,'#73482c');box(x+i,y-4,2,8,'#cc9053');box(x+i,y-4,3,1,'#f1cb86')}}
 for(let k of [0,1]){let x=k?W-39:22,y=44;box(x,y,17,13,'#f1bd75');box(x+9,y+5,5,8,'#714331');box(x+2,y+4,4,4,'#794433');box(x+3,y+5,2,2,'#ffe887');box(x+12,y-9,3,8,'#794433');for(let i=0;i<10;i++){box(x+8-i,y-9+i,2*i+2,1,i%3==2?'#a34333':'#d9623b')}box(x-2,y+1,22,1,'#682f2b')}
 }
-new ResizeObserver(()=>{c.height=113;c.width=Math.max(143,Math.round(113*c.clientWidth/c.clientHeight));meadow()}).observe(c)
+new ResizeObserver(()=>{if(!c.clientHeight)return;c.height=113;c.width=Math.max(143,Math.round(113*c.clientWidth/c.clientHeight));meadow()}).observe(c)
 let people=SwarmCast.cast.slice(0,4).map(([name,trait],style)=>({name,trait,style}))
 let names=people.map(p=>p.name),defaults=['Gameplay','Quality assurance','UE C++','Verifier'],crew=[]
 let elapsed=0,stamp=Date.now(),ended=false,round=0,total=0,selected=-1,records=[],tokens=0,mode='',scores={blind:[0,0],guided:[0,0]},lastSignal=Date.now()
@@ -108,43 +122,16 @@ function buildCrew(list,roles){names=list;$('crew').replaceChildren();crew=list.
 buildCrew(names,defaults)
 function filter(i){selected=i;if(window.swarmOffice)swarmOffice.select(i);$('filter').textContent=i<0?'All agents':'Clear filter ×';$('logtitle').textContent=i<0?'Activity feed':names[i]+'’s activity';crew.forEach(({b},j)=>b.classList.toggle('selected',i===j));$('log').replaceChildren();records.forEach(draw)}
 $('filter').onclick=()=>filter(-1)
-function format(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).slice(-2)).join(':')}
+function format(t){const parts=[Math.floor(t/60)%60,Math.floor(t%60)];if(t>=3600)parts.unshift(Math.floor(t/3600));return parts.map(x=>String(x).padStart(2,'0')).join(':')}
 function draw(r){if(selected>=0&&r.i!==selected)return;let x=el('div','entry'),y=el('div');y.append(el('b','',r.name),el('div','',r.body));x.append(r.i!==-1?portrait(r.i):el('div','system','✦'),y,el('small','',format(r.t)));let list=$('log'),m=list.scrollTop;list.prepend(x);if(list.childElementCount>250)list.lastChild.remove();if(m>12)list.scrollTop=m+x.offsetHeight}
 function note(ev,title,msg,i=-1){let row={t:ev.t,name:title,body:msg,i};records.push(row);if(records.length>1000)records.shift();draw(row)}
 function state(i,name,mark,cls=''){let a=crew[i];a.b.classList.toggle('hot',cls=='hot');a.b.classList.toggle('posted',cls=='posted');a.state.textContent=name;a.badge.textContent=mark}
 const taskRows = new Map()
-function showChecklist(items){
-  $('items').replaceChildren()
-  taskRows.clear()
-  for(const item of items){
-    const row=el('div','item'), description=el('div','description',item.title)
-    const detail=el('div','evidence'), status=el('span','tag')
-    description.append(detail)
-    const i=item.owner, owner=el('button','owner')
-    if(Number.isInteger(i)&&people[i]){
-      owner.append(portrait(i),el('span','',names[i]))
-      owner.title='Filter activity for '+names[i]
-      owner.onclick=()=>filter(selected===i?-1:i)
-    }else{owner.disabled=true;owner.textContent='Check brief'}
-    row.append(el('span','index',item.key),description,owner,status)
-    $('items').append(row)
-    taskRows.set(item.key,{row,detail,status})
-    updateItem(item)
-  }
-  $('checklist').hidden=!taskRows.size
-}
-function updateItem(e){
-  const item=taskRows.get(e.key)
-  if(!item)return
-  item.row.dataset.state=e.state
-  item.status.textContent=(e.state==='Verified'?'✓ ':'')+e.state
-  item.detail.textContent=e.detail||''
-}
 let taskRun=false
 function tally(){
   const rows=Array.from(taskRows.values())
   const count=state=>rows.filter(x=>x.row.dataset.state===state).length
-  const verified=rows.filter(x=>x.row.dataset.state==='Verified'&&x.detail.textContent.trim()).length
+  const verified=rows.filter(x=>x.row.dataset.state==='Verified'&&x.detail.trim()).length
   const landed=count('Landed')+verified, blocked=count('Blocked')
   $('counts').textContent=[verified+' / '+rows.length+' verified',landed+' landed',blocked&&blocked+' blocked'].filter(Boolean).join('  ·  ')
   $('fill').style.width=(rows.length?100*verified/rows.length:0)+'%'
@@ -208,15 +195,17 @@ if(k==='done'||k==='error'){
   note(e,title,description)
 }
 }
-setInterval(()=>{if(ended)return;$('clock').textContent=format(elapsed+(Date.now()-stamp)/1000);if(Date.now()-lastSignal>45000){$('status').textContent='Awaiting update';document.body.classList.remove('running')}},500)
+setInterval(()=>{if(ended||document.body.classList.contains('planning'))return;$('clock').textContent=format(elapsed+(Date.now()-stamp)/1000);if(Date.now()-lastSignal>45000){$('status').textContent='Awaiting update';document.body.classList.remove('running')}},500)
 </script><script src="office.js"></script><script>
 followFeed((event,animate)=>{
   if(ended)return
+  if(['occupancy','drafts','planning','sticky','pinboard'].includes(event.kind)){controlEvent(event,people,crew);return}
   $('status').textContent='Live'
   document.body.classList.add('running')
   lastSignal=Date.now()
   live=animate
   eventRow(event)
+  controlEvent(event,people,crew)
   if(event.kind==='checklist'){taskRun=true;showChecklist(event.items)}
   if(event.kind==='progress')updateItem(event)
   if(taskRun&&['checklist','progress','done','error'].includes(event.kind))tally()

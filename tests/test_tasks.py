@@ -54,6 +54,58 @@ class TaskTests(unittest.TestCase):
             with self.subTest(text=text[:15]), self.assertRaises(ValueError):
                 tasks.make_plan(text)
 
+    def test_reload_after_save_while_prompt_is_open(self):
+        for reply in ("Tasks.md", "", r".\TASKS.md", '"Tasks.md"', str(self.root/"Tasks.md")):
+            path = tasks.private_file(self.root)
+            path.write_text("<!-- instructions -->", encoding="utf8")
+            def save_and_reply(prompt):
+                path.write_text("- [ ] [files: demo.py] Implement demo\n"
+                                "- [ ] [files: test_demo.py] Write unit tests", encoding="utf-8-sig")
+                return reply
+            with self.subTest(reply=reply), patch("builtins.input", side_effect=save_and_reply), patch("builtins.print"):
+                plan, saved = tasks.prepare_run(self.root)
+                self.assertEqual([m["id"] for m in plan["members"]], ["builder","qa","verifier"])
+                self.assertEqual(saved, path.read_bytes())
+
+    def test_no_filename_only_task(self):
+        with patch("builtins.input",return_value="Tasks.md"), self.assertRaisesRegex(ValueError,"still empty"):
+            tasks.prepare(self.root)
+        with self.assertRaisesRegex(ValueError,"filename"):
+            tasks.make_plan("Tasks.md")
+
+    def test_ue_task_requires_marker_project_and_approval(self):
+        project = self.root / "Demo.uproject"
+        project.write_text("{}")
+        source = f"<!-- UE-MCP: {project.as_posix()} -->\n- [ ] Build a level".encode()
+        meta = {"projectFile":project.as_posix(), "engineVersion":"5.9.0", "instanceId":"demo"}
+        info = {"serverInfo":{"name":"unreal-mcp"},
+                "_meta":{"com.epicgames.unrealengine/instance":meta}}
+        tools = ["list_toolsets", "describe_toolsets", "describe_tools", "call_tool"]
+        with patch.object(lab, "mcp_info", return_value=(info, tools)) as discover, \
+             patch.object(lab, "confirm") as consent:
+            self.assertIsNone(lab.approve_task_editor(b"- [ ] Ordinary task"))
+            discover.assert_not_called()
+            with self.assertRaises(RuntimeError):
+                lab.approve_task_editor(source.replace(b"Demo.uproject", b"Other.uproject"))
+            consent.assert_not_called()
+            self.assertEqual(lab.approve_task_editor(source)["instance"], "demo")
+            self.assertEqual(consent.call_args.args[1], "MCP")
+            consent.side_effect = RuntimeError("Cancelled")
+            with self.assertRaisesRegex(RuntimeError, "Cancelled"):
+                lab.approve_task_editor(source)
+
+    def test_changed_preview_stops_before_model(self):
+        path = tasks.private_file(self.root)
+        path.write_text("Original task",encoding="utf8")
+        def save_after_preview(prompt):
+            path.write_text("Updated task",encoding="utf8")
+            return "TOOLS"
+        with patch.object(lab,"ROOT",self.root), patch("builtins.print"), \
+                patch("builtins.input",side_effect=save_after_preview), patch.object(lab,"serve") as serve, \
+                self.assertRaisesRegex(RuntimeError,"changed since the preview"):
+            lab.main(["tasks"])
+        serve.assert_not_called()
+
     def test_cancel_before_server(self):
         with patch.object(lab, "ROOT", self.root), patch("builtins.print"), \
              patch("builtins.input", side_effect=["Do something", ""]), \

@@ -22,18 +22,18 @@ def private_file(root):
     return path
 
 
-def parse(source):
+def parse(source, *, ends=None, allow_done=False):
     """Before a list, prose is shared context. Indented lines continue an item."""
     if len(source) > 32000:
         raise ValueError("Split Tasks.md into smaller batches (32,000 characters each).")
-    source = re.sub(r"<!--.*?-->", "", source.lstrip("\ufeff"), flags=re.S)
+    source = re.sub(r"<!--.*?-->", lambda m: "\n" * m[0].count("\n"), source.lstrip("\ufeff"), flags=re.S)
     if "<!--" in source or re.search(r"[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]", source):
         raise ValueError("Check Tasks.md for an unfinished comment or control characters.")
     context, items = [], []
     current = None
     seen_list = False
     skip_indent = None
-    for line in source.splitlines():
+    for lineno, line in enumerate(source.splitlines(), 1):
         line = line.rstrip()
         if not line:
             continue
@@ -56,14 +56,18 @@ def parse(source):
                 raise ValueError("Fill in or remove the empty checkbox in Tasks.md.")
             current = [text]
             items.append(current)
+            if ends is not None:
+                ends.append(lineno)
         elif seen_list and line[0].isspace():
             if current is not None:
                 current.append(text)
+                if ends is not None:
+                    ends[-1] = lineno
         else:
             context.append(text)
     if not seen_list and any(not re.match(r"^#{1,6}(?:\s|$)", s) for s in context):
         items, context = [context], []
-    if seen_list and not items:
+    if seen_list and not items and not allow_done:
         raise ValueError("All items are checked. Add an open task in Tasks.md.")
     if len(items) > 30 or sum(map(len, context)) + sum(len(s) for item in items for s in item) > 6000:
         raise ValueError("Split the work into batches of up to 30 tasks and 6,000 characters.")
@@ -74,10 +78,14 @@ def make_plan(source):
     context, items = parse(source)
     if not items:
         raise ValueError("Enter a prompt or edit Tasks.md first.")
+    if len(items) == 1 and file_reference(items[0]):
+        raise ValueError("Tasks.md contains only a filename. Add a task description and save the file.")
     grouped = {}
     lines = []
     for n, text in enumerate(items, 1):
-        owner = next((key for key, pattern in ROLE if re.search(pattern, text, re.I)), "builder")
+        # File declarations belong in the approved brief, outside the role classifier.
+        description = re.sub(r"\[files?:\s*[^\]]+\]", "", text.split(" [Post-it] ")[0], flags=re.I).strip()
+        owner = next((key for key, pattern in ROLE if re.search(pattern, description, re.I)), "builder")
         line = f"T{n:02d}. {text}"
         grouped.setdefault(owner, []).append(line)
         lines.append(line)
@@ -97,16 +105,41 @@ def make_plan(source):
     return dict(id="tasks-" + secrets.token_hex(5), goal=goal, members=members)
 
 
-def prepare(root):
+def file_reference(text):
+    name = text.strip().removeprefix("@").strip("\"'").replace("\\", "/").casefold()
+    return name in ("tasks.md", "./tasks.md")
+
+
+def read_tasks(root):
     path = private_file(root)
     if path.stat().st_size > 128000:
         raise ValueError("Tasks.md is too large. Split it into smaller batches.")
-    source = path.read_text(encoding="utf-8-sig")
+    return path.read_bytes()
+
+
+def prepare_run(root):
+    saved = read_tasks(root)
+    source = saved.decode("utf-8-sig")
+    origin = "Tasks.md"
     if not parse(source)[1]:
-        source = input("One-off prompt (or press Enter to cancel and edit Tasks.md): ").strip()
+        prompt = input("No tasks yet. Save Tasks.md and press Enter to reload, or type a one-off instruction: ").strip()
+        saved = read_tasks(root)
+        source = saved.decode("utf-8-sig")
+        filename = prompt.strip("\"'").replace("\\", "/").casefold()
+        if prompt and not file_reference(prompt) and filename != (root/"Tasks.md").as_posix().casefold():
+            source, origin = prompt, "one-off instruction"
+        elif not parse(source)[1]:
+            raise ValueError("Tasks.md is still empty. Use Run.cmd option 2 to add tasks, then option 1 to run them.")
     plan = make_plan(source)
-    print("\nProposed assignments for pi-playground")
+    count = len(parse(source)[1])
+    workers = len(plan["members"]) - 1
+    print(f"\nSource: {origin} | Open tasks: {count} | Workers: {workers} | Verifier: 1")
+    print("Proposed assignments for pi-playground")
     for member in plan["members"]:
         print("\n@" + member["id"], member["brief"].split("\nOwn only")[0], sep="\n")
     print("\nReview the full goal and briefs in Pi before choosing Start.")
-    return plan
+    return plan, saved
+
+
+def prepare(root):
+    return prepare_run(root)[0]

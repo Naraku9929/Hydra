@@ -114,6 +114,7 @@ export interface LiveSwarm extends SwarmSource {
 	replace(id: MemberId): Promise<string>;
 	recent(id: MemberId): string[];
 	setCoordinatorBusy(busy: boolean): void;
+	hasWaitingMember?(): boolean;
 	recordCoordinatorUsage(delta: Usage): void;
 	/** The coordinator's SWARM.md prompt (team, board, role: coordinator). */
 	coordinatorPrompt?(): string;
@@ -400,7 +401,13 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 		// Pi refuses a call with malformed arguments before tool_call sees it, and that result never
 		// asks to end the turn. So once a reply after the one that ended the turn still has calls that
 		// were not refused here, the turn is aborted: it ends either way.
+		let coordinatorSteps=0;
 		pi.on("turn_end", (event, ctx) => {
+			if (++coordinatorSteps>=12 && running()?.hasWaitingMember?.() && !turnEnd) {
+				turnEnd="Workers are queued. Yield the slot.";
+				abortKeepingQueue(ctx);
+				return;
+			}
 			if (!turnEnd) return;
 			repliesSinceTurnEnd++;
 			const results = event.toolResults;
@@ -449,6 +456,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 
 		// The coordinator's own turns count toward the swarm's turn limit, and its cost toward the budget.
 		pi.on("agent_start", (_event, ctx) => {
+			coordinatorSteps=0;
 			coordinatorActive = true;
 			turnEnd = undefined;
 			repliesSinceTurnEnd = 0;
