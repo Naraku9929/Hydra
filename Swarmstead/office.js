@@ -175,7 +175,7 @@ cv.addEventListener('click',ev=>{
   const b=cv.getBoundingClientRect(),x=(ev.clientX-b.left)*W/b.width,y=(ev.clientY-b.top)*H/b.height
   let best=-1,d=62;agents.forEach(a=>{const e=Math.hypot(a.pos.x-x,a.pos.y-56-y);if(e<d){d=e;best=a.i}})
   if(best>=0&&typeof filter==='function')filter(selected===best?-1:best)})
-function frame(t){if(t-last>=32){const dt=Math.min(.1,(t-last)/1000);last=now=t;step(dt);draw()}requestAnimationFrame(frame)}
+function frame(t){if(document.body.classList.contains('planning'))return;if(t-last>=32){const dt=Math.min(.1,(t-last)/1000);last=now=t;step(dt);draw()}requestAnimationFrame(frame)}
 Pixels.ready.then(()=>requestAnimationFrame(frame)).catch(()=>{
   cv.replaceWith(document.createTextNode('Office artwork missing. Keep the run folder together.'))
 })

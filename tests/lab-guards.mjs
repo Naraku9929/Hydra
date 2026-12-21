@@ -1,0 +1,264 @@
+// node --experimental-transform-types tests/lab-guards.mjs
+// Real disposable Git worktrees, simulated Pi tool events, no model or network calls.
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {spawnSync} from 'node:child_process'
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync,readdirSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+const src=resolve('pi',readdirSync('pi').find(n=>n.startsWith('pi-swarm-')),'src')
+const load=f=>import(pathToFileURL(join(src,f+'.ts')).href)
+const {SwarmController}=await load('controller/controller')
+const {DEFAULT_POLICY}=await load('policy')
+const {buildPlan}=await load('plan')
+const {Ownership,gitCheck,checkTaskSource}=await load('lab-guard')
+const {Review,checkName}=await load('lab-review')
+const {TurnWatch}=await load('lab-watch')
+const {default:memberExtension}=await load('member')
+const root=mkdtempSync(join(tmpdir(),'lab checks '))
+process.env.LAB_GUARDS='1'
+process.env.GIT_CONFIG_NOSYSTEM='1'
+process.env.GIT_CONFIG_GLOBAL=process.platform==='win32'?'NUL':'/dev/null'
+for(const k of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE'])delete process.env[k]
+const git=(cwd,...args)=>gitCheck(cwd,...args)
+const plan=buildPlan({id:'tasks-watch',goal:'Run python -m unittest and node tests/feed-reader.cjs\nT01. Build\nT02. Design',members:[
+  {id:'builder',role:'worker',brief:'T01. Fix verification in checklist.py only.'},
+  {id:'ui',role:'worker',brief:'T02. [files: studio.html] Fix layout.'},
+  {id:'verifier',role:'verifier',brief:'Check all landed items.'}
+]}, {model:'test',provider:'local',price:{input:0,output:0}})
+let controller
+try{
+  const source=join(root,'Tasks.md')
+  const saved='- [ ] Write tests'
+  const meta={LAB_TASK_FILE:source, LAB_TASK_ID:plan.id, LAB_TASK_DIGEST:createHash('sha256').update(saved).digest('hex')}
+  assert.throws(()=>checkTaskSource({...plan,goal:'T01. Tasks.md'},meta),/filename/)
+  assert.throws(()=>checkTaskSource(plan,meta),/changed/)
+  writeFileSync(source,saved)
+  checkTaskSource(plan,meta)
+  writeFileSync(source,'Changed')
+  assert.throws(()=>checkTaskSource(plan,meta),/changed/)
+  rmSync(source)
+  git(root,'init','-q','-b','main')
+  git(root,'config','user.name','Test')
+  git(root,'config','user.email','test@example.invalid')
+  git(root,'config','core.autocrlf','false')
+  writeFileSync(join(root,'.gitignore'),'.pi/\n__pycache__/\n')
+  writeFileSync(join(root,'test_sample.py'),'import unittest\nclass Test(unittest.TestCase):\n    def test_sum(self): self.assertEqual(2 + 2, 4)\n')
+  git(root,'add','.')
+  git(root,'commit','-qm','initial')
+  const base=git(root,'rev-parse','HEAD')
+  const dir=join(root,'.pi','proof')
+  const proof=new Review(plan,dir,root,base,'main')
+  const files=proof.files
+  const tool=(id,kind,input)=>files.tool(root,id,'main',kind,input)
+  assert.throws(()=>tool('builder','edit',{path:'studio.html'}),/belongs/)
+  assert.throws(()=>tool('builder','write',{path:'README.md'}),/outside/)
+  assert.throws(()=>tool('builder','bash',{command:'echo wrong > studio.html'}),/belongs/)
+  assert.throws(()=>tool('ui','write',{path:'studio.html',content:'<<<<<<< HEAD\n'}),/marker/)
+  assert.throws(()=>new Ownership({...plan,members:[...plan.members,plan.members[1]]},dir),/Duplicate/)
+  const loose={goal:'test',members:[{id:'x',role:'worker',brief:'General work'}]}
+  new Ownership(loose,dir).check('x','first.py')
+  assert.throws(()=>new Ownership(loose,dir).check('other','FIRST.py'),/belongs/)
+  const stage=(name,body)=>{writeFileSync(join(root,name),body);git(root,'add',name)}
+  stage('checklist.py','<<<<<<< HEAD\nsome text\n=======\nother\n>>>>>>> branch\n')
+  const commit=id=>tool(id,'bash',{command:'git commit -m "task"'})
+  assert.throws(()=>commit('builder'))
+  stage('checklist.py','ready=True\n')
+  assert.throws(()=>commit('ui'),/belongs/)
+  commit('builder')
+  git(root,'commit','-qm','builder')
+  const a=git(root,'rev-parse','HEAD')
+  const land=(id,sha,key)=>proof.post(id,'worker',root,'LANDED '+sha+' '+key,false,[])()
+  assert.throws(()=>land('builder',a,'T02'),/assigned/)
+  assert.throws(()=>land('builder','f'.repeat(40),'T01'),/HEAD/)
+  land('builder',a,'T01')
+  assert.throws(()=>proof.audit(a),/Missing/)
+  stage('studio.html','<main>OK</main>\n')
+  commit('ui')
+  git(root,'commit','-qm','ui')
+  const b=git(root,'rev-parse','HEAD')
+  land('ui',b,'T02')
+  const pass=()=>proof.post('verifier','verifier',root,'PASS '+b,true,['coordinator'],b)()
+  assert.throws(pass,/test/)
+  assert.equal(checkName('echo ok && python -m unittest'),undefined)
+  const check=(command,text,isError=false)=>{
+    proof.observe(root,{type:'tool_execution_start',toolCallId:'1',toolName:'bash',args:{command}})
+    proof.observe(root,{type:'tool_execution_end',toolCallId:'1',toolName:'bash',isError,result:{content:[{type:'text',text}]}})
+  }
+  check('python -m unittest','Ran 0 tests in 0s\nOK')
+  assert.throws(pass,/test/)
+  const runPython=()=>{
+    const result=spawnSync('python',['-B','-m','unittest'],{cwd:root,encoding:'utf8'})
+    assert.equal(result.status,0,result.stderr)
+    check('python -B -m unittest',result.stderr)
+  }
+  runPython()
+  assert.throws(pass,/feed-reader/)
+  check('node tests/feed-reader.cjs','ok')
+  pass()
+  assert.equal(proof.finish(),b)
+  check('node tests/feed-reader.cjs','failed',true)
+  assert.throws(()=>proof.finish(),/PASS/)
+  runPython()
+  check('node tests/feed-reader.cjs','ok')
+  pass()
+  proof.post('verifier','verifier',root,'BLOCKED stale result',false,[])()
+  assert.throws(()=>proof.finish(),/PASS/)
+  assert.throws(pass,/test/)
+  runPython()
+  check('node tests/feed-reader.cjs','ok')
+  assert.throws(pass,/Missing/)
+  // A good last commit cannot hide an earlier edit to someone else's file.
+  stage('checklist.py','ready=False\n')
+  git(root,'commit','-qm','out of scope')
+  stage('studio.html','<main>Updated</main>\n')
+  git(root,'commit','-qm','UI')
+  const c=git(root,'rev-parse','HEAD')
+  land('ui',c,'T02')
+  proof.landed.set('T01',a)
+  assert.throws(()=>proof.audit(c),/belongs/)
+  console.log('Ownership, conflicts, Git ancestry, stale/failed/empty verifier results passed')
+
+  const watch=new TurnWatch()
+  watch.begin(0)
+  watch.event({type:'tool_execution_start',toolCallId:'42',toolName:'bash'})
+  assert.equal(watch.decide(125000,true),undefined)
+  watch.event({type:'tool_execution_end',toolCallId:'42',toolName:'bash'})
+  assert.equal(watch.decide(125000,true),'rotate')
+  controller=new SwarmController({cwd:root,plan,policy:{...DEFAULT_POLICY,maxActiveTurns:1},monitorIntervalMs:60000})
+  const wakes=[],aborts=[]
+  controller.spawnChild=async m=>{
+    m.child={prompt:async()=>{wakes.push(m.plan.id);return {}},abort:async()=>aborts.push(m.plan.id),stop:async()=>{},stats:async()=>{throw Error('no model')}}
+  }
+  process.env.LAB_BOARD_INBOX=join(root,'.pi','notes')
+  await controller.start()
+  const inbox=join(process.env.LAB_BOARD_INBOX,controller.runId)
+  mkdirSync(inbox,{recursive:true})
+  delete process.env.LAB_BOARD_INBOX
+  const worker=controller.members.get('builder')
+  const ui=controller.members.get('ui')
+  // Load the actual child extension on the approved plan, with no running model.
+  const before=process.cwd()
+  const env={...process.env}
+  const hooks={}
+  try {
+    process.chdir(worker.cwd)
+    Object.assign(process.env,{PI_SWARM_MEMBER:'builder',PI_SWARM_SOCKET:controller.server.path,
+      PI_SWARM_TOOLS:join(controller.runDir,'tools.json'),PI_SWARM_OWN_BRANCH:worker.worktree.branch,
+      PI_SWARM_TEAM_BRANCH:controller.branch})
+    memberExtension({on:(k,fn)=>hooks[k]=fn,registerTool:()=>{}})
+    assert.equal(hooks.tool_call({toolName:'write',input:{path:'studio.html',content:'wrong'}}).block,true)
+    assert.equal(hooks.tool_call({toolName:'edit',input:{path:'checklist.py',newText:'pass'}}),undefined)
+    assert.equal(hooks.tool_call({toolName:'bash',input:{command:'git add studio.html'}}).block,true)
+  } finally {
+    process.chdir(before)
+    for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k]
+    Object.assign(process.env,env)
+  }
+  await assert.rejects(controller.handle('builder',{op:'post',draft:{text:'LANDED '+c+' T02',to:['coordinator']}}),/assigned/)
+  assert.ok(!controller.board.entries.some(e=>e.text.startsWith('LANDED')))
+  const event=(m,cmd,failed=false)=>{
+    controller.onEvent(m,{type:'tool_execution_start',toolName:'bash',toolCallId:'t',args:{command:cmd}})
+    controller.onEvent(m,{type:'tool_execution_end',toolName:'bash',toolCallId:'t',isError:failed})
+    controller.onEvent(m,{type:'turn_end'})
+  }
+  assert.deepEqual(wakes,['builder'])
+  for(let n=0;n<12;n++)event(worker,'read '+n)
+  assert.deepEqual(aborts,['builder'])
+  await controller.onSettled(worker,true)
+  assert.equal(wakes[1],'ui')
+  assert.ok(controller.queue.includes('builder'))
+  event(ui,'git rebase main',true)
+  event(ui,'git status')
+  event(ui,'git rebase main',true)
+  assert.equal(aborts[1],'ui')
+  assert.ok(controller.board.entries.some(e=>e.text.startsWith('BLOCKED Watchdog')&&e.to.includes('coordinator')))
+  await controller.onSettled(ui,true)
+  assert.equal(controller.watches.get('ui').held,true)
+  // Simulate idle monitor ticks with a paused owner. Do not repeatedly wake the verifier.
+  const idle=controller.idle, reminder=controller.prompts.sections['keep-going']
+  controller.opts.policy.keepGoing=true
+  controller.prompts.sections['keep-going']='Ask @verifier only after landings.'
+  controller.idle=()=>true
+  const startIdle=Date.now()+65000
+  const previousPosts=controller.board.entries.length
+  controller.timedNudges(startIdle)
+  assert.equal(controller.board.entries.length,previousPosts+1)
+  assert.deepEqual(controller.board.entries.at(-1).to,['coordinator'])
+  controller.timedNudges(startIdle+65000)
+  assert.equal(controller.board.entries.length,previousPosts+1)
+  controller.idle=idle
+  controller.opts.policy.keepGoing=false
+  controller.prompts.sections['keep-going']=reminder
+  const sendNote=(owner,resume)=>{
+    writeFileSync(join(inbox,'a'.repeat(24)+'.json'),JSON.stringify({key:'T02',owner,resume,text:'Check layout @builder'}))
+  }
+  const beforeNotes=controller.board.entries.length
+  sendNote('builder',true)
+  controller.receiveNotes(inbox)
+  assert.equal(controller.board.entries.length,beforeNotes)
+  sendNote('ui',false)
+  for(let i=0;i<60&&controller.board.entries.length===beforeNotes;i++)
+    await new Promise(resolve=>setTimeout(resolve,50))
+  assert.equal(controller.watches.get('ui').held,true)
+  const sticky=controller.board.entries.at(-1)
+  assert.equal(sticky.from,'user')
+  assert.deepEqual(sticky.to,['ui'])
+  assert.match(sticky.text,/^Post-it T02 - Check layout/)
+  assert.ok(!sticky.text.includes('@builder'))
+  sendNote('ui',true)
+  controller.receiveNotes(inbox)
+  assert.equal(controller.watches.get('ui').held,false)
+  assert.ok(controller.queue.includes('ui'))
+  controller.watches.get('ui').held=true
+  controller.post({to:['ui'],text:'Inspect the conflict and report it without retrying.'})
+  assert.equal(controller.watches.get('ui').held,false)
+  assert.ok(controller.queue.includes('ui'))
+  console.log('Single-slot rotation, retry pause, task note delivery, coordinator notification and resume passed')
+  await controller.stop('End scheduling fixture')
+
+  // Exercise a successful run with real worktrees and test output. Only Pi conversations
+  // are simulated. Advance the disposable team ref locally without invoking a transport.
+  const success={...plan,id:'tasks-complete',goal:'Run python -m unittest\nT01. Fix verification',
+    members:plan.members.filter(m=>m.id!=='ui')}
+  const spawn=controller.spawnChild
+  controller=new SwarmController({cwd:root,plan:success,policy:{...DEFAULT_POLICY,maxActiveTurns:1},
+    monitorIntervalMs:60000,finishGraceMs:0})
+  controller.spawnChild=spawn
+  await controller.start()
+  const builder=controller.members.get('builder')
+  const verifier=controller.members.get('verifier')
+  const start=git(root,'rev-parse','HEAD')
+  const post=(who,text,kind='message',tested)=>controller.handle(who,{op:'post',tested,draft:{text,kind,to:['coordinator']}})
+  await controller.handle('builder',{op:'read'})
+  writeFileSync(join(builder.cwd,'checklist.py'),'ready=True\n')
+  git(builder.cwd,'add','checklist.py')
+  git(builder.cwd,'commit','-qm','implement')
+  const tip=git(builder.cwd,'rev-parse','HEAD')
+  const report='LANDED '+tip+' T01'
+  await assert.rejects(post('builder',report),/not on swarm\//)
+  controller.review.files.tool(builder.cwd,'builder',controller.branch,'bash',{command:'git push . HEAD:'+controller.branch})
+  git(root,'update-ref','refs/heads/'+controller.branch,tip,start)
+  await post('builder',report)
+  await controller.onSettled(builder,false)
+  for(let n=0;n<200 && wakes.at(-1)!=='verifier';n++)await new Promise(resolve=>setTimeout(resolve,50))
+  assert.equal(git(verifier.cwd,'rev-parse','HEAD'),tip)
+  await controller.handle('verifier',{op:'read'})
+  await assert.rejects(post('verifier','PASS '+tip,'result',tip),/test/)
+  controller.onEvent(verifier,{type:'tool_execution_start',toolCallId:'test',toolName:'bash',args:{command:'python -B -m unittest'}})
+  const actual=spawnSync('python',['-B','-m','unittest'],{cwd:verifier.cwd,encoding:'utf8'})
+  assert.equal(actual.status,0,actual.stderr)
+  controller.onEvent(verifier,{type:'tool_execution_end',toolCallId:'test',toolName:'bash',isError:false,
+    result:{content:[{type:'text',text:actual.stderr}]}})
+  await post('verifier','PASS '+tip,'result',tip)
+  await controller.onSettled(verifier,false)
+  const result=await controller.finish('Tested isolated run')
+  assert.equal(result.outcome,'done',result.refused)
+  assert.equal(result.branch.commit,tip)
+  assert.equal(git(root,'rev-parse','HEAD'),start)
+  console.log('Controller rejected a private commit, accepted a verified team tip and preserved main')
+}finally{
+  if(controller?.phase==='running'||controller?.phase==='stalled')await controller.stop('End of isolated fixture')
+  rmSync(root,{force:true,recursive:true,maxRetries:3})
+}

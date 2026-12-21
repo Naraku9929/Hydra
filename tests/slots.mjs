@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import hook, {annotated} from '../slot-hook.ts'
+import hook, {annotated, excerpt, fitRequest} from '../slot-hook.ts'
 import routing from '../Swarmstead/routing.js'
 import characters from '../Swarmstead/cast.js'
 
@@ -58,6 +58,24 @@ try{
   assert.equal((await auto(payload)).id_slot,1)
   const unrestricted=handler({...config,assignments:{},auto:[1,2,3]})
   assert.deepEqual(await unrestricted(payload),payload)
+  const huge='session start\n'+'event '.repeat(8300)+'\nFAILED at line 51'
+  const limited=excerpt(huge,6000)
+  assert.ok(limited.length<=6000 && limited.startsWith('session start') && limited.endsWith('FAILED at line 51'))
+  const full={...payload,messages:[...payload.messages.slice(0,2),{role:'tool',tool_call_id:'call-1',content:huge}]}
+  const count=b=>Math.ceil(b.messages.at(-1).content.length/3)+2100
+  const reduced=await fitRequest(full,16384,count)
+  assert.deepEqual(reduced.messages.slice(0,2),full.messages.slice(0,2))
+  assert.equal(reduced.messages.at(-1).tool_call_id,'call-1')
+  assert.equal(reduced.messages.at(-1).content,limited)
+  assert.equal(full.messages.at(-1).content,huge)
+  assert.equal(await fitRequest(full,32768,count),full)
+  process.env.LAB_SLOT_CONTEXT='32768'
+  const hooks={}
+  hook({on:(name,fn)=>hooks[name]=fn})
+  const clipped=hooks.tool_result({toolName:'bash',content:[{type:'text',text:huge}]})
+  assert.equal(clipped.content[0].text,limited)
+  assert.equal(hooks.tool_result({toolName:'bash',content:[{type:'text',text:'OK'}]}),undefined)
+  console.log('Long shell output and per-slot context preflight passed')
   console.log('Assignments, Auto reservations, live pin updates and invalid board recovery passed')
 }finally{
   globalThis.fetch=originalFetch

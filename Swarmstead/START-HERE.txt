@@ -1,0 +1,9 @@
+Swarmstead for Windows
+
+See README.md one folder above for setup and local configuration.
+Open Run.cmd one folder above for all launchers. Choose Live timing test for a standalone timing run.
+Choose 23 to open the task pinboard without the model. Choose 1 to review and run tasks.
+Use + Post-it on a live card to address its worker. New tasks are saved for the next run.
+Open any saved runs/<id>/Live.html in Edge and keep its companion files together.
+Any locally supplied UE documentation remains copyright Epic Games and its respective owners.
+Pixelify Sans is included under the SIL Open Font License in OFL.txt.

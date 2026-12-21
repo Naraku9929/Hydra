@@ -100,7 +100,7 @@ def open_window(root, budget):
             if selector.get()!="Auto" and int(selector.get())>n:
                 selector.set("Auto")
         per = control.context({"slots":n,"perSlot":contexts[size.get()]},budget)
-        memory.configure(text=f"{per:,} × {n} = {per*n:,} tokens"+("   ·   Higher VRAM" if per*n>32768 else ""))
+        memory.configure(text=f"{per:,} × {n} = {per*n:,} tokens"+("   ·   Higher VRAM" if per*n>budget else ""))
     count.bind("<<ComboboxSelected>>",refresh)
     size.bind("<<ComboboxSelected>>",refresh)
     refresh()
@@ -116,9 +116,16 @@ def open_window(root, budget):
                 key,sep,v = pair.strip().partition("=")
                 if not sep or not key.startswith("@") or not v.strip().isdigit():
                     raise ValueError("Use @member-id=number for each override.")
+                if key.strip() in table:
+                    raise ValueError(f"Choose only one slot for {key.strip()}.")
                 table[key.strip()] = int(v)
             new = control.validate(dict(slots=n,perSlot=contexts[size.get()],assignments=table,
                                       auto=[i+1 for i,(value,_) in enumerate(pool[:n]) if value.get()]))
+            unused = sorted(set(range(1,n+1)) - set(new["auto"]) - set(table.values()))
+            if unused and not messagebox.askyesno("Unused capacity",
+                    "No agent can use these reserved slots: " + ", ".join(map(str,unused)) +
+                    ". They still consume model memory. Save anyway?",parent=app):
+                return
             if control.settings(root)!=config:
                 raise ValueError("Settings changed elsewhere. Reopen Swarm Control.")
             lab.save(root/"SwarmSlots.json",new)
@@ -129,7 +136,7 @@ def open_window(root, budget):
 
     def preset():
         count.set("2")
-        size.set("Auto")
+        size.set("32K")
         for i,(var,_) in enumerate(pool):
             var.set(i!=0)
         for name,c in selectors.items():
@@ -138,8 +145,20 @@ def open_window(root, budget):
         refresh()
         slot_status.configure(text="Preview only. Save to use this preset.")
 
+    def single():
+        count.set("1")
+        size.set("Auto")
+        for var,_ in pool:
+            var.set(True)
+        for c in selectors.values():
+            c.set("Auto")
+        overrides.delete(0,"end")
+        refresh()
+        slot_status.configure(text="Preview only. Save to use one slot.")
+
     actions = tk.Frame(panel,bg=PAPER)
     actions.pack(fill="x",pady=(5,0))
+    button(actions,"Single slot",single).pack(side="left",padx=(0,6))
     button(actions,"Two-slot preset",preset).pack(side="left")
     button(actions,"Save slots",save_slots,True).pack(side="right")
     slot_status = label(actions,"Slot changes apply at the next Pi launch.",9)
@@ -163,13 +182,27 @@ def open_window(root, budget):
     state = label(board,"",9)
     state.pack(anchor="w")
 
+    def counts(event=None):
+        if event:
+            if not note.edit_modified():
+                return
+            note.edit_modified(False)
+        selected = listing.curselection()
+        length = len(note.get("1.0","end-1c").strip())
+        total = sum(len(p["text"]) for i,p in enumerate(pins) if i not in selected) + length
+        number = len(pins) + int(bool(length) and not selected)
+        mode = "Editing selected pin" if selected else "New pin"
+        state.configure(text=f"{mode}   ·   {length} / 500 characters   ·   {number} / 12 pins   ·   {total:,} / 2,400 total",
+                        fg="#9c3917" if length>500 or number>12 or total>2400 else INK)
+
     def select(event=None):
         selected = listing.curselection()
         pin = pins[selected[0]] if selected else dict(to="Everyone",text="")
         recipient.set(pin["to"])
         note.delete("1.0","end")
         note.insert("1.0",pin["text"])
-        state.configure(text=("Editing selected pin" if selected else "New pin")+"   ·   500 characters per note")
+        note.edit_modified(False)
+        counts()
 
     def new_pin():
         listing.selection_clear(0,"end")
@@ -198,6 +231,8 @@ def open_window(root, budget):
             if remove:
                 if not selected:
                     raise ValueError("Select a pin first.")
+                if not messagebox.askyesno("Remove pin","Remove this note for "+pins[selected[0]]["to"]+"?",parent=app):
+                    return
                 updated.pop(selected[0])
             else:
                 pin = dict(to=recipient.get().strip(),text=note.get("1.0","end").strip())
@@ -215,6 +250,7 @@ def open_window(root, budget):
         except (OSError,ValueError) as e:
             report_error(e)
     listing.bind("<<ListboxSelect>>",select)
+    note.bind("<<Modified>>",counts)
     redraw()
     for name,handler in (("New pin",new_pin),("Remove selected",lambda:save_pin(True)),("Reload",reload_board)):
         button(board,name,handler).pack(side="left",padx=(0,6),pady=6)

@@ -1,4 +1,4 @@
-"""File-based live event monitor. No web server, cloud endpoint or browser extension."""
+"""File-based replay with an optional loopback editor for the active Pi session."""
 import os,re,sys,json,time,threading,html,webbrowser,shutil
 from pathlib import Path
 BASE=Path(__file__).resolve().parent
@@ -36,7 +36,7 @@ class Feed:
         self.closed = False
         self.path.write_bytes((BASE / "studio.html").read_bytes())
         for name in ("Pixelify.ttf", "OFL.txt", "office.js", "cast.js", "tiles.js", "feed-reader.js", "routing.js", "pinboard.js",
-                     "portraits.png", "actors.png", "backs.png", "workshop.jpg"):
+                     "portraits.png", "actors.png", "backs.png", "workshop.jpg", "board.css"):
             shutil.copyfile(BASE / name, self.out / name)
         self.emit("stage", msg="Checking local sources")
         if announce:
@@ -130,6 +130,7 @@ class Tail:
 
 
 STATES = {"working": ("Working", "*", "hot"), "tool": ("Using a tool", ">", "hot"),
+          "held": ("Paused by watchdog", "!", ""), "queued": ("Queued for slot", "...", ""),
           "waiting": ("Waiting", "...", "posted"), "killed": ("Stopped", "!", ""),
           "stopped": ("Stopped", "-", ""), "starting": ("Starting", ".", "")}
 
@@ -161,6 +162,11 @@ class Mirror:
             who = clean(row.get("from") or row.get("author") or "system")
             kind = clean(row.get("kind") or "message")
             self.posts.append(f"{who} [{kind}] {text}")
+            if who == "user" and self.checklist:
+                pin = re.match(r"^Post-it (T\d{2}) - (.+)$",text)
+                if pin and pin[1] in self.checklist.rows:
+                    self.feed.emit("sticky",key=pin[1],author="You",text=pin[2])
+                    continue
             if who not in self.ids:
                 self.feed.emit("stage", msg=self.posts[-1])
                 continue
@@ -172,7 +178,8 @@ class Mirror:
             if self.checklist:
                 self.checklist.post(i, kind, text)
             decision = kind == "result" and self.team[i]["role"] == "verifier"
-            self.feed.emit("decision" if decision else "post", i=i, answer=text, tokens=0, to=to or ["board"])
+            self.feed.emit("decision" if decision else "post", i=i, answer=text, tokens=0,
+                           boardKind=kind, to=to or ["board"])
 
     def sessions(self, final):
         base = self.run / "sessions"
@@ -209,6 +216,11 @@ class Mirror:
             if i is None:
                 continue
             state = clean(m.get("state") or m.get("status") or "unknown", 50)
+            if state not in ("killed", "stopped"):
+                if m.get("held"):
+                    state = "held"
+                elif m.get("queued"):
+                    state = "queued"
             if self.checklist and state in ("tool", "working"):
                 self.checklist.active(i)
             usage = m.get("usage")
@@ -257,13 +269,14 @@ class Mirror:
                        msg=reason or ("Run complete" if ok else "Outcome unconfirmed"))
 
 
-def watch_pi(cwd, runs=None, quiet=False, *, slots=None, context=None, board_root=None):
+def watch_pi(cwd, runs=None, quiet=False, *, slots=None, context=None, board_root=None, activity=None, inbox=None):
     """One owner thread serializes final drains and shutdown. Never edit a Pi run."""
     from datetime import datetime
     swarms = Path(cwd) / ".pi/swarms"
     runs = Path(runs or BASE / "runs")
     known = set(swarms.glob("*"))
     active = {}
+    editors = []
     stop = threading.Event()
 
     def scan(closing):
@@ -276,11 +289,27 @@ def watch_pi(cwd, runs=None, quiet=False, *, slots=None, context=None, board_roo
             if not team:
                 continue
             out = runs / (datetime.now().strftime("%Y%m%d-%H%M%S-%f-pi-") + run.name[:64])
-            active[run] = Mirror(run, Feed(out, quiet, announce=False), plan, team)
+            active[run] = Mirror(run, Feed(out, True, announce=False), plan, team)
             if slots:
                 active[run].feed.emit("capacity", config=slots, context=context)
             known.add(run)
+            mirror=active[run]
+            if inbox and board_root:
+                from Swarmstead.board import Board
+                try:
+                    editor=Board(board_root,mirror.feed,mirror,inbox)
+                    editors.append(editor)
+                    editor.start(quiet)
+                    continue
+                except OSError as exc:
+                    print("Board editor unavailable:",exc,file=sys.stderr)
+            if not quiet:
+                webbrowser.open(mirror.feed.path.as_uri())
+        busy = activity() if active and activity and not closing else None
         for run, mirror in list(active.items()):
+            if activity and not closing and busy != getattr(mirror, "last_busy", False):
+                mirror.feed.emit("occupancy", busy=busy)
+                mirror.last_busy = busy
             if board_root:
                 from Swarmstead.control import notes
                 try:
@@ -320,5 +349,7 @@ def watch_pi(cwd, runs=None, quiet=False, *, slots=None, context=None, board_roo
     def close():
         stop.set()
         thread.join(5)
+        for editor in editors:
+            editor.close()
 
     return close

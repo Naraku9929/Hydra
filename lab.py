@@ -351,6 +351,9 @@ def serve(pi=False, *, output=ROOT, slot_config=None):
     args = [str(SERVER), "-m", str(HOME / GGUF), "--alias", MODEL, "--host", "127.0.0.1",
             "--port", str(port), "--jinja", "--reasoning", "off", "--no-webui", "-np",
             str(slots), "-c", str(ctx), "-b", "512", "-ub", "256", "--fit", "on"]
+    if pi and ctx > 32768:
+        # Keep two 32K slots close to the KV memory of two 16K FP16 slots.
+        args.extend(["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"])
     say("Starting SmolSwarm locally on port", port, "| slots", slots, "| total context", ctx)
     log = output / "llama.log"
     rotate(log, 1)
@@ -377,9 +380,27 @@ def serve(pi=False, *, output=ROOT, slot_config=None):
             actual = min(int(s["n_ctx"]) for s in info)
             if actual < 16384:
                 raise RuntimeError("Less than 16K per Pi slot available. Reduce the number of slots.")
+            if actual < config["perSlot"]:
+                raise RuntimeError(f"Requested {config['perSlot']} tokens per slot but received {actual}. "
+                                   "Reduce the slot count in Swarm Control.")
             ctx = min(actual, ctx // slots) * slots
         say("Model ready. Context per slot:", ctx // slots)
         yield SimpleNamespace(port=port, key=key, ctx=ctx // slots, slots=slots, slot_config=config)
+
+
+def slot_activity(server):
+    """Only publish occupancy. The server response may also include private prompt data."""
+    try:
+        rows, _ = request(server.port, "/slots", headers={"Authorization": "Bearer " + server.key},
+                          timeout=.45)
+        if not isinstance(rows, list) or len(rows) != server.slots:
+            return None
+        states = {row["id"]: row["is_processing"] for row in rows}
+        if set(states) == set(range(server.slots)) and all(type(v) is bool for v in states.values()):
+            return [states[i] for i in range(server.slots)]
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        pass
+    return None
 
 
 def prepare_workspace(folder):
@@ -427,6 +448,9 @@ def configure(profile, server, *, mcp_enabled=False):
     provider["models"] = [model]
     save(profile / "models.json", {"providers": {"llamacpp": provider}})
     settings = json.loads((ROOT / "pi-profile/settings.json").read_text(encoding="utf8"))
+    if server.ctx >= 24576:
+        compact = settings.setdefault("compaction", {})
+        compact["reserveTokens"] = max(8192, compact.get("reserveTokens", 0))
     save(profile / "settings.json", settings)
     servers = {"unreal": {"url": f"http://127.0.0.1:{MCP_PORT}/mcp", "enabled": True}}
     save(profile / "mcp.json", {"mcpServers": servers if mcp_enabled else {}})
@@ -454,8 +478,27 @@ def pi_command(profile, server, *, tools=True, mcp_enabled=False):
         config = getattr(server, "slot_config", None) or control.settings(ROOT)
         if getattr(server, "slots", config["slots"]) != config["slots"]:
             raise ValueError("Pi slot count disagrees with the local model server.")
-        env.update(LAB_SLOT_CONFIG=json.dumps(config), LAB_MODEL_PORT=str(server.port),
+        env.update(LAB_GUARDS="1", LAB_SLOT_CONFIG=json.dumps(config), LAB_MODEL_PORT=str(server.port),
+                   LAB_SLOT_CONTEXT=str(getattr(server, "ctx", 16384)),
                    LAB_PINBOARD=str(ROOT / "Pinboard.json"), LAB_CHARACTER="Rowan")
+        template = ROOT / ".pi/SWARM.md"
+        if template.is_file():
+            prompt = template.read_text(encoding="utf8").replace("release the one slot", "release its slot")
+            prompt = prompt.replace("## board", """Use only your owned files. Explicit [files: a.py, b.py] lists and
+"in path only" are binding. Use write/edit for changes, git add with named paths,
+then git commit -m "message", git rebase and git push in separate tool calls.
+If a command fails twice or rebase conflicts, post BLOCKED and park. A slot
+rotation preserves your files. Resume from git status without repeating work.
+Verifier: run the requested test commands one at a time on a clean team tip.
+Use python -B -m unittest discover, pytest, node tests/<file>, or a project test
+runner. A status command cannot prove a test. Send PASS only after all landings.
+
+Use narrow searches and short excerpts. Never dump session JSONL into the prompt.
+If a worker is paused, read its board message and send a specific repair.
+## board""", 1)
+            adapted = profile / "SWARM.md"
+            write(adapted, prompt)
+            env["PI_SWARM_MD"] = str(adapted)
         args.extend(["-e", str(EXT / "src/index.ts"), "-e", str(ROOT / "slot-hook.ts")])
     else:
         args.extend(["--no-tools", "--no-session"])
@@ -468,7 +511,8 @@ def confirm(message, word):
         raise RuntimeError("Cancelled.")
 
 
-def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, probe=False, task_plan=None):
+def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, probe=False, task_plan=None,
+                task_digest=None, task_editor=None):
     from Swarmstead import studio
     if tools and not probe:
         control.ensure(ROOT)
@@ -493,6 +537,13 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
             # Only the generated filename reaches argv. Keep the private plan in the temporary profile.
             path = Path(tmp) / "tasks.json"
             save(path, task_plan)
+            if task_digest:
+                env.update(LAB_TASK_ID=task_plan["id"], LAB_TASK_DIGEST=task_digest,
+                           LAB_TASK_FILE=str(ROOT / "Tasks.md"))
+            if task_editor:
+                # Only the member extension exposes this server. Keep generic Pi MCP disabled.
+                env.update(LAB_UE_TASK=json.dumps(task_editor),
+                           LAB_PORTS=env["LAB_PORTS"] + "," + str(task_editor["port"]))
             args.append("/swarm plan " + Path(os.path.relpath(path, folder)).as_posix())
         if probe:
             rpc = subprocess.run(args + ["--mode", "rpc", "--no-session"],
@@ -505,9 +556,12 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
         close = None
         if tools and not os.getenv("SWARM_NO_DASHBOARD"):
             try:
-                close = studio.watch_pi(folder, quiet=bool(os.getenv("SWARM_NO_OPEN")),
+                inbox = Path(tmp) / "task-notes"
+                inbox.mkdir()
+                env["LAB_BOARD_INBOX"] = str(inbox)
+                close = studio.watch_pi(folder, quiet=bool(os.getenv("SWARM_NO_OPEN")), inbox=inbox,
                                         slots=getattr(server,"slot_config",None), context=server.ctx,
-                                        board_root=ROOT)
+                                        board_root=ROOT, activity=lambda: slot_activity(server))
             except OSError as exc:
                 say("Dashboard unavailable:", exc)
         try:
@@ -522,7 +576,7 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
                 close()
 
 
-def mcp():
+def mcp_info():
     headers={"Accept":"application/json, text/event-stream"}
     def call(method,params,id=None):
         body=dict(jsonrpc="2.0",method=method,params=params)
@@ -535,7 +589,42 @@ def mcp():
     init=call("initialize",{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ue-swarm-check","version":"1.0"}},1)
     headers["MCP-Protocol-Version"]=init["protocolVersion"]
     call("notifications/initialized",{})
-    return init["serverInfo"]["name"]+" / "+", ".join(t["name"] for t in call("tools/list",{},2)["tools"])
+    return init, [t["name"] for t in call("tools/list",{},2)["tools"]]
+
+
+def mcp():
+    init, tools = mcp_info()
+    instance = init.get("_meta", {}).get("com.epicgames.unrealengine/instance", {})
+    return " / ".join(filter(None, [init["serverInfo"]["name"], instance.get("engineVersion"),
+                                    instance.get("projectFile"), ", ".join(tools)]))
+
+
+def approve_task_editor(saved):
+    """A task file may request a project. Only an explicit console approval enables it."""
+    line = saved.decode("utf-8-sig").lstrip().partition("\n")[0].strip()
+    if not line.startswith("<!-- UE-MCP:"):
+        return None
+    match = re.fullmatch(r"<!-- UE-MCP:\s*(.+?\.uproject)\s*-->", line)
+    if not match or not Path(match[1]).is_absolute():
+        raise ValueError("Expected an absolute UE-MCP project file on the first line of Tasks.md.")
+    expected = Path(match[1])
+    try:
+        init, tools = mcp_info()
+    except Exception as exc:
+        raise RuntimeError(f"Open {expected} in UE 5.9 and enable Unreal MCP on port {MCP_PORT}. {exc}") from exc
+    instance = init.get("_meta", {}).get("com.epicgames.unrealengine/instance", {})
+    actual = instance.get("projectFile", "")
+    if (init.get("serverInfo", {}).get("name") != "unreal-mcp" or not instance.get("instanceId")
+            or not instance.get("engineVersion", "").startswith("5.9.")
+            or Path(actual) != expected or not expected.is_file()
+            or not {"list_toolsets", "describe_toolsets", "describe_tools", "call_tool"}.issubset(tools)):
+        raise RuntimeError(f"Expected UE 5.9 MCP for {expected}. Found {actual or 'unknown project'}.")
+    confirm(f"UE {instance['engineVersion']} | {actual}\n"
+            "Builder can change live assets outside Git. QA and verifier can inspect them. "
+            "Save other work first. Git rollback cannot undo editor changes.", "MCP")
+    return dict(port=MCP_PORT, project=actual, instance=instance["instanceId"])
+
+
 def testnames():
     pattern = re.compile(r'"(' + re.escape(TEST_PREFIX) + r'\.[^"]+)"')
     return {name for p in (PROJECT.parent / "Source").rglob("*Tests.cpp")
@@ -569,12 +658,16 @@ def unreal():
 def main(argv):
     if sys.version_info < (3, 11):
         raise RuntimeError("Python 3.11+ required")
+    if argv == ["board"]:
+        from Swarmstead.board import planning
+        control.ensure(ROOT)
+        return planning(ROOT)
     if argv == ["control"]:
         from Swarmstead.control_window import open_window
         control.ensure(ROOT)
         return open_window(ROOT, int(setting("piContext", "UE_SWARM_PI_CONTEXT")))
     if len(argv) != 1 or argv[0] not in ("install", "test", "review", "check", "unreal", "pi", "pi-mcp", "chat", "probe", "tasks", "edit-tasks"):
-        raise ValueError("Choose install, test, review, check, unreal, pi, pi-mcp, chat, probe, tasks or edit-tasks.")
+        raise ValueError("Choose install, test, review, check, unreal, pi, pi-mcp, chat, probe, tasks, board, control or edit-tasks.")
     mode = argv[0]
     say("Swarmstead", mode, datetime.datetime.now().isoformat(timespec="seconds"))
     if mode == "install":
@@ -587,22 +680,27 @@ def main(argv):
     if mode == "probe":
         with tempfile.TemporaryDirectory() as tmp:
             return interactive(SimpleNamespace(port=1, key="probe", ctx=32768), Path(tmp), probe=True)
-    task_plan = None
+    task_plan = task_digest = task_editor = None
     if mode in ("tasks", "edit-tasks"):
         from Swarmstead import tasks
         if mode == "edit-tasks":
             subprocess.Popen([str(Path(os.environ["SystemRoot"]) / "System32/notepad.exe"),
                               str(tasks.private_file(ROOT))])
             return
-        task_plan = tasks.prepare(ROOT)
+        task_plan, saved = tasks.prepare_run(ROOT)
+        task_digest = hashlib.sha256(saved).hexdigest()
+        task_editor = approve_task_editor(saved)
     if mode in ("pi", "pi-mcp", "chat", "tasks"):
         folder = ROOT / "pi-playground"
         if mode != "chat":
             confirm(f"Pi and its workers can execute commands as you. Trusted tasks only. Folder: {folder}", "TOOLS")
+            if mode == "tasks" and tasks.read_tasks(ROOT) != saved:
+                raise RuntimeError("Tasks.md changed since the preview. Choose Run tasks again to review the saved version.")
             prepare_workspace(folder)
         with serve(True, slot_config=control.DEFAULT if mode=="chat" else None) as server:
             return interactive(server, folder if mode != "chat" else ROOT, tools=mode != "chat",
-                               mcp_enabled=mode == "pi-mcp", task_plan=task_plan)
+                               mcp_enabled=mode == "pi-mcp", task_plan=task_plan, task_digest=task_digest,
+                               task_editor=task_editor)
     if not os.getenv("SWARM_NO_DASHBOARD"):
         subprocess.run([sys.executable, "-I", "-X", "utf8", "-u", str(ROOT / "Swarmstead/run.py"),
                         "--timing" if mode == "test" else "--review"], check=True)

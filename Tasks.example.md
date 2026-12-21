@@ -7,6 +7,6 @@ Build a Python calculator in the playground. Use the standard library.
 - [ ] Write unit tests for zero and negative numbers.
 - [ ] Document the commands in README.md.
 
-Run Tasks.cmd skips checked items (- [x]) and never edits your list.
+The Run tasks option in Run.cmd skips checked items (- [x]) and never edits your list.
 Leave the file empty to type a one-off prompt in the console instead.
 -->

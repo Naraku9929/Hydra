@@ -1,0 +1,72 @@
+/* Workshop noticeboard */
+#pins [hidden],#composer [hidden],#pins[hidden]{display:none!important}
+#pins {border:2px solid #65432b;box-shadow:0 4px #563c29;overflow:hidden}
+.pinbar,#tools,#slotRow,.sheetTop,.assignee,.slipHeader,.dialogActions,#pinTitle,.sheetFoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pinbar{padding:15px 18px 13px;gap:10px 16px}
+#pinTitle{font-size:26px;gap:7px}
+#counts{font-weight:600;font-size:13px;color:#365645}
+#tools{margin-left:auto;gap:8px}
+#pins button,#composer button{border:1px solid #a69774;background:#fff9e5;border-radius:5px;padding:7px 12px;box-shadow:0 2px #d8cbab}
+#pins button:hover,#composer button:hover{filter:brightness(.95)}
+#pins #addTask,#composer #pinSave{background:#1d604b;border-color:#114233;color:#fffdeb;box-shadow:0 2px #0e4336}
+#slotRow{background:#f5f0dc;border-top:1px solid #dfd5b7;padding:8px 18px;justify-content:space-between}
+#slotRow:has(#slots:empty){display:none}
+#slotRow #slots{margin:0}#slotRow #slots span{padding:3px 8px;font-size:12px}
+.cork{background-color:#c4935e;background-image:radial-gradient(#7a431d44 .9px,transparent 1px),radial-gradient(#ffdf9e77 .9px,transparent 1px),radial-gradient(#81502a33 .9px,transparent 1.2px),linear-gradient(125deg,#d7a46366,#a6713966);background-position:0 0,3px 4px,2px 3px,0 0;background-size:7px 9px,11px 7px,5px 13px,cover;border:6px solid #895532;box-shadow:inset 0 0 0 2px #664127,inset 0 5px 14px #43230b44;outline:2px solid #56381f;padding:21px}
+.sheets,#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:20px;align-items:start}
+#cards{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px}
+#cards:not(:empty):has(+ #checklist:not([hidden])),#cards:not(:empty):has(~ #draftBoard:not([hidden])){margin-bottom:20px}
+.sheet{position:relative;background:#fffced;border-radius:3px;padding:16px 17px 14px;box-shadow:0 1px 1px #6d3e1d88,1px 4px #f5e7bb,1px 6px 5px #51270066;min-width:0;overflow-wrap:anywhere}
+.sheet:before,#cards article:before{content:'';position:absolute;top:-6px;left:calc(50% - 7px);width:12px;height:12px;border:1px solid #682a1e;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffbb86 0 10%,#d46141 20% 49%,#9a3725 55%);box-shadow:1px 3px 1px #67391b60}
+.sheetTop{gap:7px;justify-content:space-between;margin-bottom:10px}
+.sheetTop .index{font:700 19px Pixel,monospace;color:#665635}
+.sheet .tag{background:#ece8d7;color:#635735}
+.sheet[data-state="Blocked"] .tag,.sheet[data-state="Conflict"] .tag,.sheet[data-state="Stopped"] .tag{background:#ffe1ce;color:#902e19}
+.sheet[data-state="Working"] .tag{background:#ffecad;color:#6c4611}
+.sheet[data-state="Landed"] .tag{background:#dbeaf6;color:#214f67}
+.sheet[data-state="Verified"] .tag{background:#ceecca;color:#155133}
+.sheet .files{font:600 12px Consolas,monospace;color:#166049;overflow-wrap:anywhere;margin:0 0 5px}
+.sheet h3{font:650 16px/1.35 'Segoe UI',sans-serif}
+.sheet details{padding:6px 0 0;border:0;font-size:13px}
+.sheet summary{color:#37604d}
+.sheet details p{margin:6px 0 5px;padding:0;font-size:14px;color:#524b38}
+.sheetFoot{margin-top:14px;border-top:1px dashed #d4c5a6;padding-top:12px;justify-content:space-between}
+#pins .assignee{padding:0 2px;background:none;border:0;box-shadow:none;color:#314e3c}
+#pins button.assignee:hover{text-decoration:underline}
+.assignee .face{width:28px;box-shadow:0 0 0 2px #493629;border-radius:3px;flex:none}
+#pins .attach{font-size:13px;color:#55400b;background:#ffe78f;border-color:#cfac53;box-shadow:0 2px #dbbd62}
+.slip,#cards article{position:relative;padding:10px 15px 13px 12px;background:linear-gradient(135deg,transparent 50%,#0002 51%) bottom right/14px 14px no-repeat,var(--paper-note,#ffed9c);clip-path:polygon(0 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%);color:#493a20;overflow-wrap:anywhere;font-size:14px;white-space:pre-wrap;border-top:1px solid #7455341f}
+.slip:after,#cards article:after{content:'';position:absolute;bottom:0;right:0;width:14px;height:14px;background:#0002;clip-path:polygon(0 0,100% 0,0 100%)}
+.slip{margin-top:10px}
+.slipHeader,#cards strong{font-size:12px;font-weight:700;justify-content:space-between;margin-bottom:4px}
+.slipHeader time{font-weight:500;font-variant-numeric:tabular-nums}
+.slip[data-tone="alert"]{--paper-note:#ffcfba;color:#762c18}
+.slip[data-tone="work"]{--paper-note:#d8edff;color:#224460}
+.slip[data-tone="done"]{--paper-note:#d4f2cc;color:#164f38}
+#cards article{padding:15px;clip-path:none;box-shadow:1px 3px 4px #59371a70}
+#cards strong{display:block}
+.draftHeading,#emptyBoard{width:fit-content;color:#fffbed;background:#58452e;padding:5px 12px;font:600 18px Pixel,monospace;border-radius:3px}
+.draftHeading{margin:18px 0 16px}
+#emptyBoard{margin:auto}
+#pinHint,#pinResult{font-size:13px;line-height:1.45;margin:13px 17px;color:#625c43}
+#pinResult:empty,#pinHint:empty{display:none}
+#pinResult{font-weight:650;color:#20503c}
+#composer{width:min(480px,94vw);border:2px solid #453821;box-shadow:0 6px #61482f;border-radius:9px;background:#fffbed;padding:22px;color:var(--ink)}
+#composer::backdrop{background:#10281999}
+#composer label{display:block;margin:13px 0 5px;font-weight:600;font-size:14px}
+#composer :is(select,textarea){width:100%;display:block;border:1px solid #a7956a;border-radius:5px;margin:5px 0;padding:9px;font:15px/1.45 'Segoe UI',sans-serif;color:var(--ink);background:#fff6c4}
+#composer textarea{resize:vertical;min-height:94px}
+#formHint,#pinSize,#targetInfo{color:#565c46;font-size:13px;margin-top:7px;overflow-wrap:anywhere}
+#pinSize{text-align:right}
+#formError{color:#992d1b;font-weight:600;margin-top:9px}
+.dialogActions{justify-content:flex-end;margin-top:13px}
+body.planning :is(.farm,main>.row,.bar,.office,.cols,footer,#clock,.draftHeading){display:none}
+body.planning #pins{margin-top:0}
+@media(max-width:640px){
+ .cork{padding:14px 10px 16px;border-width:4px}
+ .sheet{padding:13px}
+ .pinbar{padding:13px}
+ #tools{width:100%;justify-content:space-between}
+ #slotRow{padding:8px 12px}
+ #composer{padding:16px}
+}

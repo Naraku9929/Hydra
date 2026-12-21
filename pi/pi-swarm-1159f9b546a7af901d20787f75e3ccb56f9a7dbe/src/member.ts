@@ -2,6 +2,9 @@
 // It gives the member three board tools, all served by the controller over local IPC:
 // post_message, read_board and swarm_wait (a terminating call that parks the member).
 import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { Ownership, message } from "./lab-guard.ts";
+import { registerUnreal } from "./lab-unreal.ts";
 import { lstatSync, readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -102,7 +105,11 @@ export default function memberExtension(pi: ExtensionAPI): void {
 	const socket = process.env[ENV.socket];
 	const member = process.env[ENV.member];
 	if (!socket || !member) return;
+	registerUnreal(pi, member);
 	const board = new BoardClient(socket, member);
+	const run=process.env.LAB_GUARDS==="1" && process.env[ENV.tools] && process.env[ENV.own]
+		? dirname(process.env[ENV.tools]!) : undefined;
+	const files=run ? new Ownership(JSON.parse(readFileSync(join(run,"plan.json"),"utf8")),run) : undefined;
 	pi.on("session_shutdown", () => board.close());
 	// Outside git, the verifier reports with each post its folder just before its last bash command
 	// started and just after it ended (`ran`): a sign-off counts only for workers' files that were in
@@ -114,6 +121,11 @@ export default function memberExtension(pi: ExtensionAPI): void {
 	const snapshot = () => Object.fromEntries(folderFiles(process.cwd()));
 	pi.on("tool_call", (event) => {
 		const env = process.env;
+		try {
+			files?.tool(process.cwd(),member,env[ENV.team]!,event.toolName,event.input);
+		} catch(err) {
+			return {block:true,reason:"Swarm guard: "+message(err)};
+		}
 		if (event.toolName === "bash") {
 			const command = (event.input as { command?: unknown }).command;
 			if (typeof command !== "string") return;

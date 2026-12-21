@@ -2,7 +2,10 @@
 // owns the board, wakes members on @mentions, and keeps turns within the policy's limits.
 // The coordinator is the user's own Pi session; its mentions are handed to the extension.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { Review } from "../lab-review.ts";
+import { checkTaskSource, message } from "../lab-guard.ts";
+import { TurnWatch } from "../lab-watch.ts";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { type BoardHandler, BoardServer } from "../board/socket.ts";
 import { LocalBoard } from "../board/store.ts";
@@ -373,6 +376,14 @@ export class SwarmController implements SwarmSource {
 	private coordinatorQueued = false;
 	private coordinatorPosts = 0;
 	private branchHead: string | undefined;
+	private review?: Review;
+	private noteTimer?: ReturnType<typeof setInterval>;
+	private watches = new Map<string,TurnWatch>();
+	private approvedHead?: string;
+
+	hasWaitingMember(): boolean {
+		return this.watches.size>0 && this.queue.some(id=>id!=="coordinator");
+	}
 	private deadline: number | undefined;
 	private earlyFinish: RunResults["earlyFinish"];
 	private output: RunResults["output"];
@@ -683,6 +694,7 @@ export class SwarmController implements SwarmSource {
 	/** Create worktrees, spawn every member, post the briefs. A partial failure tears everything down. */
 	async start(): Promise<void> {
 		const plan = this.plan;
+		if (process.env.LAB_GUARDS==="1") checkTaskSource(plan);
 		const root = await repoRoot(this.opts.cwd);
 		this.root = root ?? this.opts.cwd;
 		const folders = plan.members.some((m) => m.workspace.kind === "folder");
@@ -706,6 +718,14 @@ export class SwarmController implements SwarmSource {
 		// Outside a repository there is no team branch: members work in folders of their own
 		// (buildPlan gave them "folder" workspaces).
 		this.noGit = !this.commit || folders;
+		if (process.env.LAB_GUARDS==="1" && this.commit && !this.noGit) {
+			if (plan.members.some(m=>m.role==="worker" && m.workspace.kind!=="worktree") ||
+				plan.members.filter(m=>m.role==="verifier").length!==1 ||
+				plan.members.some(m=>m.role==="verifier" && m.workspace.kind!=="readonly"))
+				throw Error("Guarded runs need isolated worker worktrees and one read-only verifier.");
+			this.review=new Review(plan,this.runDir,this.root,this.commit,this.branch);
+			for (const pm of plan.members.filter(isChildRole)) this.watches.set(pm.id,new TurnWatch());
+		}
 		if (this.noGit) this.prompts = withoutGit(this.prompts);
 		if (root && this.commit) await git(root, "branch", this.branch, this.commit);
 		if (this.opts.policy.timeLimitMinutes) this.deadline = this.mono() + this.opts.policy.timeLimitMinutes * 60_000;
@@ -808,7 +828,38 @@ export class SwarmController implements SwarmSource {
 		const every = this.opts.monitorIntervalMs ?? 30_000;
 		this.monitorTimer = setInterval(() => this.runMonitor(), every);
 		this.monitorTimer.unref?.();
+		const inbox=process.env.LAB_BOARD_INBOX;
+		if (inbox && this.review && this.plan.id.startsWith("tasks-")) {
+			const dir=join(inbox,this.runId);
+			this.noteTimer=setInterval(()=>this.receiveNotes(dir),750);
+			this.noteTimer.unref?.();
+		}
 		this.emit();
+	}
+
+	// Only the approved task-to-worker mapping decides who receives a dashboard note.
+	private receiveNotes(dir:string):void {
+		if (!this.review || this.ended || this.finishing || !existsSync(dir)) return;
+		try {
+			if (!lstatSync(dir).isDirectory()) return;
+			for (const file of readdirSync(dir)) {
+				if (!/^[0-9a-f]{24}\.json$/.test(file)) continue;
+				const path=join(dir,file);
+				const stat=lstatSync(path);
+				if (!stat.isFile() || stat.size>8192) continue;
+				let note;
+				try { note=JSON.parse(readFileSync(path,"utf8")); }
+				catch { continue; }
+				const id=this.review.files.tasks.get(note?.key);
+				if (!id || id!==note.owner || typeof note.text!=="string" || !note.text.trim() || [...note.text].length>500) continue;
+				const text=note.text.trim().replace(/\s+/g," ").replaceAll("@","＠");
+				unlinkSync(path);
+				if (note.resume===true) this.watches.get(id)?.resume();
+				this.board.postSync("user",{kind:"message",to:[id],text:"Post-it "+note.key+" - "+text});
+			}
+		} catch (err) {
+			this.opts.onNotice?.("Could not read a task note. "+message(err));
+		}
 	}
 
 	/**
@@ -932,7 +983,10 @@ export class SwarmController implements SwarmSource {
 		if (!m) throw new Error(`@${member} is not a member of this swarm`);
 		if (req.op === "post") {
 			this.board.checkRules(member, req.draft.text ?? "");
+			const accept=this.review?.post(member,m.plan.role,m.cwd,req.draft.text??"",req.draft.kind==="result",
+				(req.draft.to??[]).map(t=>t.replace(/^@/,"")),req.tested);
 			const entry = this.board.postSync(member, req.draft);
+			accept?.();
 			m.posts++;
 			// From a member's session (not a test's or the controller's post): the sign-off counts only
 			// if the member's last command ended at the commit its checkout is at now.
@@ -996,6 +1050,8 @@ export class SwarmController implements SwarmSource {
 			if (this.stall?.member === e.from) this.clearStall();
 		}
 		for (const id of e.wake ?? e.to) {
+			if (e.from==="coordinator" && e.kind!=="brief" && this.watches.get(id)?.held)
+				this.watches.get(id)!.resume();
 			if (id === "coordinator") this.wakeCoordinator();
 			else this.wake(id);
 		}
@@ -1169,6 +1225,7 @@ export class SwarmController implements SwarmSource {
 
 	/** Queue one wake. Repeated mentions while queued or mid-turn collapse into this one. */
 	wake(id: MemberId): void {
+		if (this.watches.get(id)?.held) return;
 		const m = this.members.get(id);
 		if (!m?.child || m.child.exited || m.stopping || this.phase === "stopped" || this.phase === "done") return;
 		// A run ending because it cannot go on: its explanation names members, but wakes no one.
@@ -1513,6 +1570,9 @@ export class SwarmController implements SwarmSource {
 	}
 
 	private async startTurn(m: Member): Promise<void> {
+		const watch=this.watches.get(m.plan.id);
+		const resumed=watch?.interrupt==="rotate";
+		watch?.begin(this.clock());
 		m.turnActive = true;
 		m.wakes++;
 		m.turns++;
@@ -1524,7 +1584,7 @@ export class SwarmController implements SwarmSource {
 		this.emit();
 		try {
 			const latest = await this.followTeam(m);
-			const r = await m.child!.prompt(this.wakeMessage(m, latest), false);
+			const r = await m.child!.prompt((resumed?"Your previous turn yielded to another member. Continue from your worktree and history. ":"")+this.wakeMessage(m, latest), false);
 			if (r.disposition === "handled") m.turnActive = false;
 		} catch (err) {
 			m.turnActive = false;
@@ -1535,8 +1595,26 @@ export class SwarmController implements SwarmSource {
 		this.emit();
 	}
 
+	private checkTurn(m:Member): void {
+		const watch=this.watches.get(m.plan.id);
+		if (!watch || !m.turnActive || m.stopping || this.ended || !m.child) return;
+		const action=watch.decide(this.clock(),this.queue.length>0);
+		if (!action) return;
+		if (action==="blocked") {
+			this.board.postSync(m.plan.id,{kind:"message",to:["coordinator"],
+				text:"BLOCKED Watchdog paused this session after "+watch.pause+". Send one specific repair to resume it."});
+			this.review?.post(m.plan.id,m.plan.role,m.cwd,"BLOCKED",false,[])?.();
+		} else {
+			this.board.postSync("system",{kind:"system",to:[],text:m.plan.id+" yielded its slot and will resume at the back of the queue."});
+		}
+		void m.child.abort().catch(()=>this.opts.onNotice?.("Could not pause "+m.plan.id+". Inspect /swarm status."));
+	}
+
 	private onEvent(m: Member, e: RpcEvent): void {
 		this.opts.onMemberEvent?.(m.plan.id, e);
+		this.watches.get(m.plan.id)?.event(e);
+		if (m.plan.role==="verifier") this.review?.observe(m.cwd,e);
+		if (e.type==="turn_end") this.checkTurn(m);
 		switch (e.type) {
 			case "agent_start":
 				m.state = "working";
@@ -1583,6 +1661,8 @@ export class SwarmController implements SwarmSource {
 	}
 
 	private async onSettled(m: Member, aborted: boolean): Promise<void> {
+		const watch=this.watches.get(m.plan.id);
+		const rotated=watch?.interrupt==="rotate";
 		m.turnActive = false;
 		m.state = m.stopping ? "stopped" : "waiting";
 		if (aborted && !m.stopping) m.activity = "aborted";
@@ -1605,7 +1685,7 @@ export class SwarmController implements SwarmSource {
 		// A post that raced with parking still gets its wake, but only after a turn that read the
 		// board: a turn that failed before reading is left to the monitor's slower retry.
 		const progressed = (this.board.cursors.get(m.plan.id) ?? 0) > m.cursorAtTurn;
-		if (!m.stopping && progressed && this.board.unreadFor(m.plan.id).length) this.wake(m.plan.id);
+		if (!m.stopping && (rotated || ((progressed || watch?.interrupt==="blocked") && this.board.unreadFor(m.plan.id).length))) this.wake(m.plan.id);
 		this.pump();
 		if (this.wakeWhenIdle && !this.ended && [...this.members.values()].every((x) => !x.turnActive && !x.queued)) {
 			this.wakeWhenIdle = false;
@@ -1624,12 +1704,13 @@ export class SwarmController implements SwarmSource {
 		if (this.phase !== "running" && this.phase !== "stalled") return;
 		const now = this.clock();
 		this.monitorCheckedAt = now;
+		for (const m of this.members.values()) this.checkTurn(m);
 		const finding = checkMonitor(
 			{
 				now,
 				posts: this.board.entries,
 				done: false,
-				members: [...this.members.values()].map((m) => ({
+				members: [...this.members.values()].filter(m=>!m.queued && !this.watches.get(m.plan.id)?.held).map((m) => ({
 					id: m.plan.id,
 					state: m.state,
 					lastProgressAt: m.lastProgressAt,
@@ -1687,7 +1768,13 @@ export class SwarmController implements SwarmSource {
 		// Everyone parked for a full monitor interval: send the coordinator back to work.
 		const quietFor = Math.min(now - this.lastNudgeAt, now - (this.board.entries.at(-1)?.ts ?? now));
 		if (!this.idle() || quietFor < (this.opts.monitorIntervalMs ?? 30_000)) return;
-		const text = section(this.prompts, "keep-going", this.runVars(left !== undefined ? left / 60_000 : undefined));
+		// One coordinator reminder per stalled handoff. Monitor alerts and the reminder
+		// itself are not evidence of progress. A paused worker needs a repair or user input.
+		if (this.review && this.lastNudgeAt && [...this.watches.values()].some(w => w.held) &&
+			!this.board.entries.some(e => e.ts > this.lastNudgeAt && e.from !== "system" && e.from !== "monitor")) return;
+		const reminder = section(this.prompts, "keep-going", this.runVars(left !== undefined ? left / 60_000 : undefined));
+		// The finish rule contains @verifier. Mention expansion would wake it on every idle tick.
+		const text = this.review ? reminder.replace(/@(?=[\w-])/g, "") : reminder;
 		if (!text) return;
 		this.lastNudgeAt = now;
 		this.board.postSync("system", { kind: "system", to: ["coordinator"], text });
@@ -1722,6 +1809,7 @@ export class SwarmController implements SwarmSource {
 	}
 
 	nudge(id: MemberId): string {
+		this.watches.get(id)?.resume();
 		const author = this.board.roster.includes("monitor") ? "monitor" : "system";
 		const e = this.board.postSync(author, {
 			to: [id],
@@ -1752,6 +1840,14 @@ export class SwarmController implements SwarmSource {
 		m.queued = false;
 		m.turnActive = false;
 		m.failedCalls = [];
+		if (this.review) {
+			this.watches.set(id,new TurnWatch());
+			if (m.plan.role==="verifier") {
+				this.review.tests.clear();
+				this.review.pass=undefined;
+				this.review.pending.clear();
+			}
+		}
 		m.sessionDir = join(this.runDir, "sessions", `${id}-${m.generation}`);
 		await this.spawnChild(m, this.server.path);
 		this.board.markRead(id, 0);
@@ -1851,7 +1947,14 @@ export class SwarmController implements SwarmSource {
 		const reason = blocker?.trim();
 		const left = this.timeLeftMs();
 		const early = left !== undefined && !this.ending && left > this.opts.policy.warnMinutes * 60_000;
-		const gaps = this.ending ? [] : await this.finishGaps(this.opts.finishGraceMs ?? 10_000);
+		const gaps = this.ending && !this.review ? [] : await this.finishGaps(this.opts.finishGraceMs ?? 10_000);
+		if (this.review) {
+			try { this.approvedHead=this.review.finish(); }
+			catch (err) {
+				this.approvedHead=undefined;
+				gaps.push({text:message(err),who:this.plan.members.filter(m=>m.role==="verifier").map(m=>m.id)});
+			}
+		}
 		const unmet = gaps.map((g) => g.text);
 		// The run may have been stopped while the check waited for turns to settle.
 		if (this.ended) return { refused: "The run ended while swarm_finish was checking it. Do not call it again." };
@@ -1942,6 +2045,7 @@ export class SwarmController implements SwarmSource {
 
 	private async doShutdown(outcome: RunResults["outcome"], summary?: string): Promise<RunResults> {
 		clearInterval(this.monitorTimer);
+		clearInterval(this.noteTimer);
 		this.queue = [];
 		const ms = [...this.members.values()];
 		for (const m of ms) m.stopping = true;
@@ -1968,6 +2072,10 @@ export class SwarmController implements SwarmSource {
 		const trees = ms.flatMap((m) => (m.worktree ? [m.worktree] : []));
 		const cleaned = trees.length ? await cleanupWorktrees(this.root, trees) : { removed: [], kept: [] };
 		if (this.commit) this.branchHead = await git(this.root, "rev-parse", this.branch).catch(() => undefined);
+		if (this.review && outcome==="done" && (!this.approvedHead || this.approvedHead!==this.branchHead || this.earlyFinish)) {
+			outcome="stopped";
+			summary="Review required. No verified final tip. "+(summary??"");
+		}
 		const moved = await this.checkCheckout();
 		// Every end of a run collects: the folders hold the run's work, whoever ended it.
 		// A failed copy must not keep the run from ending: it is reported instead.
@@ -2023,6 +2131,8 @@ export class SwarmController implements SwarmSource {
 				id: m.plan.id,
 				role: m.plan.role,
 				state: m.state,
+				held: this.watches.get(m.plan.id)?.held || false,
+				queued: m.queued,
 				cwd: m.cwd,
 				branch: m.worktree?.branch,
 				sessionDir: m.sessionDir,

@@ -11,6 +11,13 @@ from Swarmstead import control, studio
 
 
 class ControlTests(unittest.TestCase):
+    def test_explicit_paths_preserve_task_roles(self):
+        from Swarmstead.tasks import make_plan
+        plan = make_plan("- [ ] [files: src/calc.py] Add subtraction\n"
+                         "- [ ] [files: tests/test_calc.py] Write tests for subtraction")
+        self.assertEqual([m["id"] for m in plan["members"]], ["builder", "qa", "verifier"])
+        self.assertIn("T02. [files: tests/test_calc.py]", plan["members"][1]["brief"])
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="control space λ ")
         self.addCleanup(temp.cleanup)
@@ -43,10 +50,25 @@ class ControlTests(unittest.TestCase):
         with patch.object(lab,"node",return_value="node"):
             args, env = lab.pi_command(self.root/"profile",server)
         self.assertIn(str(lab.ROOT/"slot-hook.ts"),args)
+        self.assertEqual(env["LAB_GUARDS"], "1")
         self.assertEqual(json.loads(env["LAB_SLOT_CONFIG"]), self.two)
         self.assertEqual(env["LAB_MODEL_PORT"], "12345")
+        prompt = Path(env["PI_SWARM_MD"]).read_text("utf8")
+        self.assertIn("release its slot", prompt)
+        self.assertNotIn("release the one slot", prompt)
         models = studio.read_json(self.root/"profile/models.json")
         self.assertEqual(models["providers"]["llamacpp"]["models"][0]["contextWindow"],16384)
+
+    def test_activity_only_exposes_ordered_flags(self):
+        server = SimpleNamespace(port=12345,key="example",slots=2)
+        rows = [dict(id=1,is_processing=True,prompt="private"),dict(id=0,is_processing=False)]
+        with patch.object(lab,"request",return_value=(rows,None)) as request:
+            self.assertEqual(lab.slot_activity(server),[False,True])
+            for invalid in [None, [], rows[:1], [rows[0]]*2, [rows[1],dict(id=1,is_processing=1)]]:
+                request.return_value = invalid,None
+                self.assertIsNone(lab.slot_activity(server))
+            request.side_effect = TimeoutError()
+            self.assertIsNone(lab.slot_activity(server))
 
     def test_board_validation(self):
         path = self.root/"Pinboard.json"
