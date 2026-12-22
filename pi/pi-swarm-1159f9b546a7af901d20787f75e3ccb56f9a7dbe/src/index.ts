@@ -14,6 +14,7 @@ import { hasCommit, repoRoot } from "./controller/git.ts";
 import { SCENES, type Scene } from "./fixtures/gguf-peek.ts";
 import { parseBash } from "./guard.ts";
 import { CoordinatorWatch } from "./lab-watch.ts";
+import { guardTool, toolSeconds } from "./lab-tools.ts";
 import { formatEntry, formatPage, postedText } from "./member.ts";
 import {
 	buildPlan,
@@ -396,7 +397,30 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 		// counts toward the turn's waits.
 		const watchdog=new CoordinatorWatch();
 		const guarded=()=>process.env.LAB_GUARDS==="1" && coordinatorActive && running();
-		pi.on("tool_call", (event) => {
+		const deadlines=new Map<string,NodeJS.Timeout>();
+		const clearDeadlines=()=>{
+			for (const timer of deadlines.values()) clearTimeout(timer);
+			deadlines.clear();
+		};
+		pi.on("tool_execution_start", (event,ctx)=>{
+			const swarm=guarded();
+			if (!swarm) return;
+			const {toolCallId,toolName}=event;
+			const seconds=toolSeconds(toolName,event.args);
+			clearTimeout(deadlines.get(toolCallId));
+			deadlines.set(toolCallId,setTimeout(()=>{
+				deadlines.delete(toolCallId);
+				if (guarded()!==swarm || turnEnd) return;
+				clearDeadlines();
+				turnEnd=watchdog.reason=toolName+" exceeded its "+seconds+"s limit.";
+				abortKeepingQueue(ctx);
+			},seconds*1000+(toolName==="bash"?5000:0)).unref());
+		});
+		pi.on("tool_execution_end", ({toolCallId})=>{
+			clearTimeout(deadlines.get(toolCallId));
+			deadlines.delete(toolCallId);
+		});
+		pi.on("tool_call", (event,ctx) => {
 			if (turnEnd) return { block: true, reason: `${TURN_OVER} ${turnEnd}`, terminate: true };
 			if (guarded()) {
 				const reason=watchdog.before(event.toolName,event.input);
@@ -404,6 +428,8 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 					turnEnd=reason;
 					return {block:true,reason:TURN_OVER+" "+reason,terminate:true};
 				}
+				const denied=guardTool(event.toolName,event.input,ctx.cwd,false);
+				if (denied) return {block:true,reason:denied};
 			}
 			const command = event.toolName === "bash" ? (event.input as { command?: unknown }).command : undefined;
 			if (typeof command !== "string" || !isSleep(command) || !running()) return undefined;
@@ -466,6 +492,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 			policy = loadPolicy(ctx.cwd, (m) => ctx.hasUI && ctx.ui.notify(`swarm policy: ${m}`, "warning"));
 		});
 		pi.on("session_shutdown", async () => {
+			clearDeadlines();
 			trayTui = undefined;
 			uiCtx = undefined;
 			if (running()) await live?.stop();
@@ -473,6 +500,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 
 		// The coordinator's own turns count toward the swarm's turn limit, and its cost toward the budget.
 		pi.on("agent_start", (_event, ctx) => {
+			clearDeadlines();
 			watchdog.begin(performance.now());
 			coordinatorSteps=0;
 			coordinatorActive = true;
@@ -501,6 +529,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 			usageTarget?.recordCoordinatorUsage(delta);
 		});
 		pi.on("agent_settled", (event, ctx) => {
+			clearDeadlines();
 			if (watchdog.reason && guarded()) running()?.coordinatorStalled?.(watchdog.reason);
 			coordinatorActive = false;
 			turnEnd = undefined;

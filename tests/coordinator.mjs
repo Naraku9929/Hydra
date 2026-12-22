@@ -1,5 +1,6 @@
 // Run the Pi extension hooks with an offline fake session. No model, editor or user run is started.
 import assert from 'node:assert/strict'
+import {mock} from 'node:test'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -37,6 +38,7 @@ try{
   handlers.session_start({},ctx)
   const shell=command=>handlers.tool_call({toolName:'bash',input:{command}},ctx)
   assert.equal(shell('echo "SWARM_TRIAGE"'),undefined)
+  assert.equal(shell('find /'),undefined)
   await commands.swarm('plan plan.json',ctx)
   assert.ok(actions.length,warnings.join(' '))
   const start=()=>handlers.agent_start({},ctx)
@@ -62,6 +64,29 @@ try{
   assert.equal(aborted,1)
   assert.match(actions.at(-2),/limit/)
   assert.equal(actions.at(-1),false)
+  mock.timers.enable({apis:['setTimeout']})
+  start()
+  assert.ok(shell('find / -name "*.uproject"').block)
+  const input={command:'git status',timeout:3600}
+  handlers.tool_call({toolName:'bash',input},ctx)
+  assert.equal(input.timeout,60)
+  handlers.tool_execution_start({toolName:'ls',toolCallId:'fast',args:{}},ctx)
+  handlers.tool_execution_end({toolCallId:'fast'})
+  handlers.tool_execution_start({toolName:'bash',toolCallId:'slow',args:input},ctx)
+  mock.timers.tick(64999)
+  assert.equal(aborted,1)
+  mock.timers.tick(1)
+  assert.equal(aborted,2)
+  end()
+  assert.match(actions.at(-2),/bash exceeded/)
+  start()
+  handlers.tool_execution_start({toolName:'grep',toolCallId:'old',args:{}},ctx)
+  end()
+  start()
+  mock.timers.tick(70000)
+  assert.equal(aborted,2)
+  end()
+  mock.timers.reset()
   console.log('Pi coordinator hooks stopped the overnight echo and polling loops with no waiting workers')
 } finally {
   rmSync(cwd,{force:true,recursive:true,maxRetries:3})

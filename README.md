@@ -50,7 +50,11 @@ For strict file ownership put a list on **each** task, for example `- [ ] [files
 
 Workers stage named paths and run commit, rebase and push separately. The controller checks the worker's clean HEAD, its ancestry on the local team branch, the task IDs and the files changed in each batch of commits. It rejects merge commits, whitespace errors and unresolved conflict markers. Resolve ownership conflicts in the plan. Preserve conflicted worktrees for inspection.
 
-When another agent is waiting, a worker yields after 12 tool calls or two minutes and rejoins the back of the queue. The watchdog checks between tools. A repeated failure, four consecutive errors, a recurring tool cycle or five minutes without yielding can pause a session. Look for **Paused by watchdog** and the BLOCKED post. A directed repair from the coordinator resumes the session. Manual Nudge or Kill & re-brief also releases the pause. A running tool can delay rotation.
+When another agent is waiting, a worker yields between tools after 12 calls or two minutes and rejoins the back of the queue. A repeated failure, four consecutive errors, a recurring tool cycle or five minutes without yielding can pause a session. Look for **Paused by watchdog** and the BLOCKED post. A directed repair from the coordinator resumes the session. Manual Nudge or Kill & re-brief also releases the pause.
+
+During a guarded swarm, Pi stops shell commands after 60 seconds, searches after 20 seconds and recognised builds or test runs after four minutes. Shorter requested limits still apply. The watchdog also checks active tools, allowing three minutes for a multi-step Unreal action. Workers are checked on the monitor tick. If an editor action times out, inspect the result before trying again.
+
+Keep searches inside your worktree or scratch folder. Common shell searches and Pi search tools reject outside paths. This guard helps prevent accidental disk scans. It does not sandbox arbitrary code.
 
 The verifier runs checks as separate shell calls on a clean team tip. Recognised checks include Python unittest, pytest, the parser checks, Node test scripts and common project test runners. A requested unittest suite must report at least one test and OK. Requested Node test scripts under tests/ must also succeed. For explicitly static or documentation-only reviews requesting a Git check, use `git diff --check <full-base-SHA> HEAD`. A board claim alone is insufficient. A new tip, failed check or blocker invalidates approval. The verifier must still inspect test coverage and report anything it could not exercise.
 
@@ -93,6 +97,7 @@ The second line lists required Unreal packages. The optional third line enables 
 
 Use `ue_mcp` with these arguments in the approved task. Use bare asset names without extensions.
 
+* Start with `{"action":"project"}` to see the connected project, current level and required asset references. Each entry reports its saved state or an issue. Reuse existing assets. `list` searches toolsets. The verifier still needs a successful `audit` on the final commit.
 * `{"action":"asset","name":"L_Demo","args":{"kind":"level"}}` creates a saved map. Save existing work first.
 * `{"action":"asset","name":"BP_Mode","args":{"kind":"blueprint","parent":"GameModeBase"}}` creates, compiles and saves a Blueprint. Use the native Blueprint tools to add gameplay. Repeat the asset action to compile and save the updated graph.
 * Use `"parent":"UserWidget"` to create and compile a native UMG widget. Add controls through `UMGEditor.WidgetBlueprintEditorSubsystem` and include `WBP_Table:WidgetBlueprint` in the required packages for a task using that widget name.

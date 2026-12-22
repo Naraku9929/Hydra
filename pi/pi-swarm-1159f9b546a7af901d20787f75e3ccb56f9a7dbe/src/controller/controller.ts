@@ -1578,6 +1578,7 @@ export class SwarmController implements SwarmSource {
 		});
 		const next=this.review && [...this.review.files.tasks].find(([id,owner])=>owner===m.plan.id && !this.review!.landed.has(id));
 		return [`New posts for you on the swarm board: ${which}.`, this.checkoutNote(latest), wake,
+			this.review?.editor ? 'Unreal is already connected to '+this.review.editor.project+'. For editor work start with ue_mcp {"action":"project"} to see the level and required assets. Reuse saved assets. Never cd or search disk for the project. List finds toolsets only.' : "",
 			next?"Next unconfirmed checkpoint: "+next[0]+". Use one shell command per call from your own worktree.":""]
 			.filter(Boolean)
 			.join("\n\n");
@@ -1719,7 +1720,7 @@ export class SwarmController implements SwarmSource {
 
 	private onEvent(m: Member, e: RpcEvent): void {
 		this.opts.onMemberEvent?.(m.plan.id, e);
-		this.watches.get(m.plan.id)?.event(e);
+		this.watches.get(m.plan.id)?.event(e,this.clock());
 		if (m.plan.role==="verifier") this.review?.observe(m.cwd,e);
 		if (e.type==="turn_end") this.checkTurn(m);
 		switch (e.type) {

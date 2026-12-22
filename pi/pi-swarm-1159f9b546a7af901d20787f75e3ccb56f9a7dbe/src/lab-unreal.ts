@@ -3,7 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { audit, buildAsset, ensureClean, stage } from "./lab-assets.ts";
+import { audit, buildAsset, ensureClean, projectView, stage } from "./lab-assets.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const blocked = /^(?:FileSystemToolset|ShellToolset|Engine\.ConsoleSubsystem|editor_toolset\.toolsets\.python_scripting|SourceControl|LiveCodingToolset|PluginToolset|ConfigSettingsToolset|AIAssistantEditor|AgentPluginToolset)(?:\.|$)/i;
@@ -44,9 +44,9 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 		}
 		return msg.result;
 	}
-	async function connect() {
-		await rpc("initialize", {protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"Swarmstead-"+member,version:"1.0"}});
-		await rpc("notifications/initialized", {});
+	async function connect(signal?:AbortSignal) {
+		await rpc("initialize", {protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"Swarmstead-"+member,version:"1.0"}},signal);
+		await rpc("notifications/initialized", {},signal);
 	}
 	let connected: Promise<void> | undefined;
 	pi.on("session_shutdown", async () => {
@@ -63,12 +63,12 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 	}
 	pi.registerTool({
 		name:"ue_mcp", label:"Unreal 5.9 MCP", executionMode:"sequential",
-		description:"Project "+target.project+". "+(writer?"Builder has live editor access.":"Read-only inspection.")+
+		description:'Start with {"action":"project"} for the connected level and required assets. List searches toolsets only. Never search disk for Unreal. Project '+target.project+". "+(writer?"Builder has live editor access.":"Read-only inspection.")+
 			(target.folder ? " Folder "+target.folder+". Use action audit to verify required packages "+JSON.stringify(target.required)+"."+
 			(writer?" Use action asset, name bare e.g. BP_Game, args {kind:blueprint,parent:GameModeBase}. Kinds level, blueprint, material"+(target.blender?", Blender table/card/chip/die or animated robot actor, optional color RRGGBB":"")+". Reuse existing assets.":""):"")+
 			" Use tools with name EditorToolset.LevelToolset or BlueprintToolsets.BlueprintToolset. Copy an exact returned name into schema, then call with args as a JSON object. Never write text assets.",
 		parameters:Type.Object({
-			action: Type.String({enum:["list","tools","schema","call",...(target.folder?(writer?["asset","stage","audit"]:["audit"]):[])]}),
+			action: Type.String({enum:["project","list","tools","schema","call",...(target.folder?(writer?["asset","stage","audit"]:["audit"]):[])]}),
 			name: Type.Optional(Type.String()),
 			args: Type.Optional(Type.Object({}, {additionalProperties:true})),
 			filter: Type.Optional(Type.String({description:"Substring filter for list or tools"})),
@@ -78,7 +78,7 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 			const {action, name="", args={}, filter="", offset=0} = params;
 			if (["call","asset","stage"].includes(action) && offset) throw Error("Cannot page a live action. Inspect its result instead.");
 			if (blocked.test(name)) throw Error(denied);
-			await (connected ??= connect().catch(e=>{connected=undefined; throw e;}));
+			await (connected ??= connect(signal).catch(e=>{connected=undefined; throw e;}));
 			const call = async (method:string, arguments_:object)=>{
 				const idx=method.lastIndexOf(".");
 				for(let attempt=0;;attempt++){
@@ -92,7 +92,9 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 				}
 			};
 			let value;
-			if(action==="asset" || action==="audit" || action==="stage"){
+			if (action==="project") {
+				value=await projectView(target,call,signal);
+			} else if(action==="asset" || action==="audit" || action==="stage"){
 				if(!target.folder) throw Error("Add UE-ASSETS to the approved task.");
 				if(action!=="audit"&&!writer) throw Error("Only the builder can change the live editor.");
 				value=action==="stage"?await stage(target,call,name,args):action==="asset"?await buildAsset(target,call,name,args):await audit(target,call);
@@ -101,7 +103,7 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 					? String(await invoke("list_toolsets",{},signal)).split("\n").filter(l=>l.startsWith("- ") && l.includes(":")).map(l=>l.slice(2,l.indexOf(":")))
 					: (await invoke("describe_toolsets",{toolset_names:[name],include_schemas:false},signal)).toolsets?.[name]?.tools?.map((t:{name:string})=>t.name);
 				if (!lines) throw Error("Unknown toolset. Use list with a filter.");
-				value = lines.filter((l:string)=>!blocked.test(l)&&l.toLowerCase().includes(filter.toLowerCase())).join("\n") || "No matching tools";
+				value = lines.filter((l:string)=>!blocked.test(l)&&l.toLowerCase().includes(filter.toLowerCase())).join("\n") || 'No matching tools. For assets and the current level use ue_mcp {"action":"project"}.';
 			} else if (action === "schema" || action === "call") {
 				const dot = name.lastIndexOf(".");
 				if (dot<1) throw Error("Use the full name from tools.");

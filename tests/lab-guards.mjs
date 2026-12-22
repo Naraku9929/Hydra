@@ -171,10 +171,24 @@ try{
   console.log('Coordinator echo, repeated poll, error, step and duration limits passed')
   const watch=new TurnWatch()
   watch.begin(0)
-  watch.event({type:'tool_execution_start',toolCallId:'42',toolName:'bash'})
+  watch.event({type:'tool_execution_start',toolCallId:'42',toolName:'bash',args:{command:'python -B -m unittest -v'}},0)
   assert.equal(watch.decide(125000,true),undefined)
   watch.event({type:'tool_execution_end',toolCallId:'42',toolName:'bash'})
   assert.equal(watch.decide(125000,true),'rotate')
+  watch.begin(0)
+  watch.event({type:'tool_execution_start',toolCallId:'slow',toolName:'bash',args:{command:'find .'}},1000)
+  watch.event({type:'tool_execution_start',toolCallId:'fast',toolName:'ls'},1500)
+  watch.event({type:'tool_execution_end',toolCallId:'fast',toolName:'ls'},1600)
+  assert.equal(watch.decide(25999,false),undefined)
+  assert.equal(watch.decide(26000,false),'blocked')
+  assert.match(watch.pause,/bash exceeded its 20s/)
+  assert.equal(watch.decide(27000,false),undefined)
+  watch.resume()
+  watch.begin(0)
+  watch.event({type:'tool_execution_start',toolCallId:'ue',toolName:'ue_mcp'},0)
+  assert.equal(watch.decide(179999,true),undefined)
+  assert.equal(watch.decide(180000,false),'blocked')
+  assert.match(watch.pause,/Inspect the project/)
   controller=new SwarmController({cwd:root,plan,policy:{...DEFAULT_POLICY,maxActiveTurns:1},monitorIntervalMs:60000})
   const wakes=[],aborts=[]
   controller.spawnChild=async m=>{
@@ -200,6 +214,52 @@ try{
     assert.equal(hooks.tool_call({toolName:'write',input:{path:'studio.html',content:'wrong'}}).block,true)
     assert.equal(hooks.tool_call({toolName:'edit',input:{path:'checklist.py',newText:'pass'}}),undefined)
     assert.equal(hooks.tool_call({toolName:'bash',input:{command:'git add studio.html'}}).block,true)
+    process.env.LAB_UE_TASK='{}'
+    const shell=command=>hooks.tool_call({toolName:'bash',input:{command}})
+    for(const cmd of ['find / -name "Example.uproject" 2>/dev/null | head -5',
+        'find . -name "*.uproject"','find /mnt','find "$TMPDIR"','find ~','find ..',
+        'find /e','ls -R /','cd D:/Projects/Example','rg --files E:/','grep -R foo /',
+        'command find "$HOME"','echo $(find /)','env find /','timeout 5 find /',
+        'Get-ChildItem -Recurse "C:\\Users"','du -a //server/share','tree /']) {
+      assert.match(shell(cmd)?.reason??'',/ue_mcp/,cmd)
+    }
+    for(const toolName of ['find','grep','ls']){
+      assert.ok(hooks.tool_call({toolName,input:{path:'..'}}).block)
+      assert.equal(hooks.tool_call({toolName,input:{path:'.'}}),undefined)
+    }
+    for(const [command,timeout,expected] of [['find . -name "*.py"',undefined,20],
+        ['rg --files',999,20],['git status',undefined,60],['git status',2,2],
+        ['python -B -m unittest -v test_sabacc',999,240],['node tests/feed-reader.cjs',undefined,240]]){
+      const input={command,timeout}
+      assert.equal(hooks.tool_call({toolName:'bash',input}),undefined,command)
+      assert.equal(input.timeout,expected,command)
+    }
+    console.log('Worker deadlines, stalled search replay, local searches and test budgets passed')
+    // Exercise Pi's actual argument validation and shell backend. Windows sandboxes
+    // can deny Git Bash's shared memory, so use PowerShell as the test shell there.
+    const {runToolCall}=await import('../pi/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js')
+    const {createBashTool}=await import('../pi/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js')
+    const invoke=(tool,args)=>runToolCall({type:'toolCall',id:'native',name:'bash',arguments:args},{
+      context:{messages:[],tools:[tool]},
+      beforeToolCall:({args})=>hooks.tool_call({toolName:'bash',toolCallId:'native',input:args})
+    })
+    let actualTimeout
+    const capture=createBashTool(worker.cwd,{operations:{exec:async(_,__,opts)=>{
+      actualTimeout=opts.timeout
+      return {exitCode:0}
+    }}})
+    await invoke(capture,{command:'find / -name "Example.uproject" 2>/dev/null | head -5'})
+    assert.equal(actualTimeout,undefined)
+    await invoke(capture,{command:'find .'})
+    assert.equal(actualTimeout,20)
+    const windows=process.platform==='win32'
+    const native=createBashTool(worker.cwd,windows?{shellPath:join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')}:{})
+    const started=performance.now()
+    const timed=await invoke(native,{command:windows?'Start-Sleep -Seconds 12':'sleep 12',timeout:1})
+    assert.ok(timed.isError)
+    assert.match(timed.result.content[0].text,/timed out after 1 seconds/)
+    assert.ok(performance.now()-started<10000,'Shell still running past its deadline')
+    console.log('Pi native execution received the default timeout and stopped a sleeping process')
   } finally {
     process.chdir(before)
     for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k]
@@ -266,12 +326,20 @@ try{
   writeFileSync(join(stalled.cwd,'checklist.py'),'saved=True\n')
   git(stalled.cwd,'add','checklist.py')
   await controller.handle('builder',{op:'read'})
-  await controller.onSettled(stalled,false)
+  const priorAborts=aborts.length
+  const originalClock=controller.clock
+  controller.onEvent(stalled,{type:'tool_execution_start',toolName:'bash',toolCallId:'hung',args:{command:'find .'}})
+  controller.clock=()=>originalClock()+26000
+  controller.checkTurn(stalled)
+  controller.checkTurn(stalled)
+  controller.clock=originalClock
+  assert.equal(aborts.length,priorAborts+1)
+  assert.match(controller.board.entries.at(-1).text,/BLOCKED Watchdog.*bash exceeded/)
+  await controller.onSettled(stalled,true)
   await controller.handle('verifier',{op:'read'})
   await controller.onSettled(waiting,false)
-  assert.ok(controller.idle())
-  controller.watches.get('builder').held=true
-  controller.setCoordinatorBusy(true)
+  assert.equal(controller.watches.get('builder').held,true)
+  assert.equal(controller.coordinatorBusy,true,'The blocked post should wake the coordinator')
   controller.coordinatorStalled('Repeated bash call without yielding.')
   controller.setCoordinatorBusy(false)
   assert.equal(controller.watches.get('builder').held,false,JSON.stringify(controller.board.entries.slice(-2)))

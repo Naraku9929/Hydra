@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { Ownership, message } from "./lab-guard.ts";
 import { registerUnreal } from "./lab-unreal.ts";
+import { guardTool } from "./lab-tools.ts";
 import { lstatSync, readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -122,6 +123,10 @@ export default function memberExtension(pi: ExtensionAPI): void {
 	pi.on("tool_call", (event) => {
 		const env = process.env;
 		try {
+			if (env.LAB_GUARDS==="1") {
+				const reason=guardTool(event.toolName,event.input,process.cwd(),Boolean(env.LAB_UE_TASK),env[ENV.scratch]);
+				if (reason) return {block:true,reason};
+			}
 			files?.tool(process.cwd(),member,env[ENV.team]!,event.toolName,event.input);
 		} catch(err) {
 			return {block:true,reason:"Swarm guard: "+message(err)};

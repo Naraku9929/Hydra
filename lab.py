@@ -493,7 +493,10 @@ Verifier: run the requested test commands one at a time on a clean team tip.
 Use python -B -m unittest discover, pytest, node tests/<file>, or a project test
 runner. A status command cannot prove a test. Send PASS only after all landings.
 
-Use narrow searches and short excerpts. Never dump session JSONL into the prompt.
+Search only the worktree or scratch folder. Use short excerpts. Never dump session JSONL.
+When ue_mcp is available, start Unreal work with ue_mcp {"action":"project"}.
+Use the connected level and asset references. List searches toolsets only.
+Never use shell searches to find the editor project. Inspect before retrying writes.
 Use read_board, post_message and swarm_wait as tools, never as shell commands.
 The coordinator relies on confirmed Git receipts and yields after dispatch.
 Never poll board files, echo triage instructions or reassign a worker's files.

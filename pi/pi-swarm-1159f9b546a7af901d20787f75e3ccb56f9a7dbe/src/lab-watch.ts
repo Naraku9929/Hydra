@@ -1,4 +1,5 @@
 import type { RpcEvent } from "./controller/rpc.ts";
+import { toolSeconds } from "./lab-tools.ts";
 
 // The coordinator is Pi's main session, so child RPC watchdogs never see its tools.
 // Check between tools, including successful no-ops and invalid calls refused by Pi.
@@ -42,7 +43,7 @@ export class TurnWatch {
 	count = 0;
 	failures = 0;
 	recent: {key:string;failed:boolean}[]=[];
-	active = new Map<string,string>();
+	active = new Map<string,{key:string;tool:string;deadline:number;seconds:number}>();
 	pause?: string;
 	interrupt?: "rotate"|"blocked";
 	held = false;
@@ -59,15 +60,18 @@ export class TurnWatch {
 		this.failures=0;
 		this.recent=[];
 	}
-	event(e:RpcEvent) {
+	event(e:RpcEvent,now=performance.now()) {
 		const call=String(e.toolCallId);
 		if (e.type==="tool_execution_start") {
 			const args=e.args as any;
 			const key=String(e.toolName)+":"+String(args?.command??args?.path??JSON.stringify(args)).trim().slice(0,512);
-			this.active.set(call,key);
+			const tool=String(e.toolName);
+			const seconds=toolSeconds(tool,args);
+			// Allow the native shell timeout to return a useful error before RPC abort.
+			this.active.set(call,{key,tool,seconds,deadline:now+seconds*1000+(tool==="bash"?5000:0)});
 		}
 		if (e.type!=="tool_execution_end") return;
-		const key=this.active.get(call)??String(e.toolName);
+		const key=this.active.get(call)?.key??String(e.toolName);
 		this.active.delete(call);
 		this.count++;
 		const failed=Boolean(e.isError);
@@ -87,7 +91,13 @@ export class TurnWatch {
 			this.pause="a repeating tool cycle";
 	}
 	decide(now:number,waiting:boolean) {
-		if (this.interrupt || this.active.size) return;
+		if (this.interrupt) return;
+		if (this.active.size) {
+			const overdue=[...this.active.values()].find(call=>now>=call.deadline);
+			if (!overdue) return;
+			this.pause=overdue.tool+" exceeded its "+overdue.seconds+"s limit"+
+				(overdue.tool==="ue_mcp" ? ". Inspect the project before retrying any editor change" : "");
+		}
 		if (this.pause || now-this.started>=300_000) {
 			this.pause??="five minutes without yielding";
 			this.held=true;

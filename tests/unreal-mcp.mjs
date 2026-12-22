@@ -43,7 +43,9 @@ try {
       }
       if(params.name==='call_tool'){
         calls.push(params.arguments.tool_name)
-        result.structuredContent={ok:true}
+        const values={GetCurrentLevel:'/Game/Test/L_Test',GetAssetClass:'World',IsDirty:false}
+        result.structuredContent=Object.hasOwn(values,params.arguments.tool_name)?
+          {returnValue:values[params.arguments.tool_name]}:{ok:true}
       }
     }
     return Response.json({result},{headers:{'Mcp-Session-Id':'session'}})
@@ -76,6 +78,25 @@ try {
   await assert.rejects(audit(scoped,async()=>({returnValue:'Material'})),/expected World/)
   await assert.rejects(audit(scoped,async name=>({returnValue:name.endsWith('IsDirty')?true:'World'})),/Save /)
   assert.equal((await audit(scoped,inspect)).verifiedPackages[0].bytes,512)
+  assert.deepEqual(calls.splice(0),['Inspect','Inspect','Edit'])
+  target.project=scoped.project
+  process.env.LAB_UE_TASK=JSON.stringify({...scoped,required:{...scoped.required,BP_Mode:'Blueprint'}})
+  for(const id of ['builder','qa','verifier']){
+    const t=tool(id)
+    const view=JSON.parse((await t.execute('snapshot',{action:'project'})).content[0].text)
+    assert.equal(view.project,scoped.project)
+    assert.equal(view.currentLevel,'/Game/Test/L_Test')
+    assert.equal(view.assets[0].refPath,'/Game/Test/L_Test.L_Test')
+    assert.equal(view.assets[0].bytes,512)
+    assert.match(view.assets[1].issue,/Missing saved/)
+    assert.equal(view.verifiedPackages,undefined)
+    assert.deepEqual(calls.splice(0),['GetCurrentLevel','GetAssetClass','IsDirty'])
+    await assert.rejects(t.execute('audit',{action:'audit'}),/Missing saved/)
+    assert.deepEqual(calls.splice(0),['GetAssetClass','IsDirty'])
+  }
+  await assert.rejects(tool('builder').execute('bad',{action:'asset',name:'BP_Mode'}),/args.kind/)
+  const none=await tool('builder').execute('lookup',{action:'list',filter:'BP_Mode'})
+  assert.match(none.content[0].text,/action.*project/)
   const widget=[]
   await buildAsset(scoped,async (name,args)=>{
     widget.push(name.split('.').pop())
@@ -91,7 +112,7 @@ try {
   process.env.LAB_UE_TASK=JSON.stringify(target)
   active='different'
   await assert.rejects(call(tool('builder'),'Edit'),/editor or project changed/)
-  assert.deepEqual(calls,['Inspect','Inspect','Edit'])
+  assert.deepEqual(calls,[])
   console.log('Unreal task opt-in, plan isolation, session identity and worker permissions passed')
 } finally {
   globalThis.fetch=original

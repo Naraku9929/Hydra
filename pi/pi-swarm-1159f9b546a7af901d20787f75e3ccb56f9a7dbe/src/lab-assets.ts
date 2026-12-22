@@ -64,6 +64,27 @@ export async function inspect(t:Target,call:Call,name:string,expected:string){
 	return {assetPath,kind:found,bytes};
 }
 
+// Discovery can report incomplete work. Only audit may certify the full manifest.
+export async function projectView(t:Target,call:Call,signal?:AbortSignal) {
+	const currentLevel=(await call(level+"GetCurrentLevel",{})).returnValue;
+	const assets=[];
+	for (const [name,expected] of Object.entries(t.required??{})) {
+		signal?.throwIfAborted();
+		const assetPath=t.folder+"/"+name;
+		const info={name,expected,assetPath,refPath:assetPath+"."+name};
+		try {
+			const {kind,bytes}=await inspect(t,call,name,expected);
+			assets.push({...info,kind,bytes,saved:true});
+		} catch (error) {
+			signal?.throwIfAborted();
+			if (!(error instanceof Error) || error.name!=="Error") throw error;
+			assets.push({...info,issue:error.message.slice(0,300)});
+		}
+	}
+	return {project:t.project,currentLevel,folder:t.folder,assets,
+		next:"Reuse saved assets. Inspect issues before editing. Use tools with the toolset name, then schema for the exact method. Use audit for final verification."};
+}
+
 export async function audit(t:Target,call:Call){
 	const saved=[];
 	for (const [name,kind] of Object.entries(t.required)) saved.push(await inspect(t,call,name,kind));
@@ -101,6 +122,8 @@ export async function stage(t:Target,call:Call,name:string,args:any){
 const parents:Record<string,string>={GameModeBase:"Engine",Actor:"Engine",PlayerController:"Engine",Pawn:"Engine",UserWidget:"UMG",ActorComponent:"Engine",GameStateBase:"Engine",HUD:"Engine"};
 export async function buildAsset(t:Target,call:Call,name:string,args:any){
 	const recipe=args.kind;
+	if (!["level","blueprint","material","table","card","chip","die","actor"].includes(recipe))
+		throw Error('Use action project to inspect existing assets. For creation specify args.kind, e.g. {"kind":"blueprint","parent":"GameModeBase"}.');
 	const parent=args.parent??"Actor";
 	const kind=recipe==="level"?"World":recipe==="material"?"Material":recipe==="blueprint"?
 		(parent==="UserWidget"?"WidgetBlueprint":"Blueprint"):recipe==="actor"?"SkeletalMesh":"StaticMesh";
