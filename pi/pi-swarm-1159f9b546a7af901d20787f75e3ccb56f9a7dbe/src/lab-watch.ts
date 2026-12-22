@@ -1,5 +1,42 @@
 import type { RpcEvent } from "./controller/rpc.ts";
 
+// The coordinator is Pi's main session, so child RPC watchdogs never see its tools.
+// Check between tools, including successful no-ops and invalid calls refused by Pi.
+export class CoordinatorWatch {
+	private calls: string[]=[];
+	private failures=0;
+	private steps=0;
+	private started=0;
+	reason?: string;
+	begin(now:number) {
+		this.calls=[];
+		this.failures=this.steps=0;
+		this.started=now;
+		this.reason=undefined;
+	}
+	before(tool:string,input:unknown) {
+		const command=tool==="bash" ? (input as {command?:string})?.command : undefined;
+		const key=tool+":"+String(command??JSON.stringify(input)).trim().replace(/\s+/g," ").slice(0,1024);
+		this.calls.push(key);
+		this.calls=this.calls.slice(-8);
+		if (typeof command==="string" && /^\s*(?:echo\s+["']?(?:swarm_triage|\/swarm triage)|\/swarm\s+triage|post_message|read_board|swarm_wait|swarm_finish)\b/i.test(command))
+			this.reason="A swarm command was sent to the shell. Use the board tools.";
+		else if (this.calls.filter(x=>x===key).length>=3)
+			this.reason="Repeated "+tool+" call without yielding.";
+		else if (this.calls.length===8 && new Set(this.calls).size<=4)
+			this.reason="Repeating coordinator tool cycle.";
+		return this.reason;
+	}
+	after(results:readonly {isError?:boolean}[],now:number) {
+		for (const r of results) this.failures=r.isError?this.failures+1:0;
+		if (!results.length) return this.reason;
+		if (this.failures>=3) this.reason??="Three consecutive coordinator tools failed.";
+		if (++this.steps>=12 || now-this.started>=300_000)
+			this.reason??="Coordinator reached its turn limit.";
+		return this.reason;
+	}
+}
+
 export class TurnWatch {
 	started = 0;
 	count = 0;

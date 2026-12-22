@@ -142,6 +142,7 @@ class Mirror:
         self.team, self.states, self.spent = team, {}, {}
         self.posts = []
         self.checklist = None
+        self.git_progress = plan.get("gitProgress") is True
         self.goal = clean(plan.get("goal") or plan.get("task") or "Swarm task", 2000)
         roles = [m["role"].title() if m["id"] == m["role"] else
                  f"{m['id']} ({m['role']})" for m in team]
@@ -176,7 +177,7 @@ class Mirror:
             targets = [clean(x).lstrip("@") for x in refs] + re.findall(r"@([\w-]+)", text)
             to = [self.ids[x] for x in dict.fromkeys(targets) if x in self.ids and x != who]
             if self.checklist:
-                self.checklist.post(i, kind, text)
+                self.checklist.post(i, kind, text, git_progress=self.git_progress)
             decision = kind == "result" and self.team[i]["role"] == "verifier"
             self.feed.emit("decision" if decision else "post", i=i, answer=text, tokens=0,
                            boardKind=kind, to=to or ["board"])
@@ -211,6 +212,8 @@ class Mirror:
     def scan(self, final=False):
         self.sessions(final)
         self.board(final)
+        if self.git_progress and self.checklist:
+            self.checklist.reconcile(read_json(self.run / "progress.json"))
         for m in members(read_json(self.run / "members.json")):
             i = self.ids.get(m["id"])
             if i is None:

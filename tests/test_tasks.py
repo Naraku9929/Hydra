@@ -90,6 +90,17 @@ class TaskTests(unittest.TestCase):
             consent.assert_not_called()
             self.assertEqual(lab.approve_task_editor(source)["instance"], "demo")
             self.assertEqual(consent.call_args.args[1], "MCP")
+            extra = b"\n<!-- UE-ASSETS: /Game/Demo L_Test:World BP_Test:Blueprint -->\n<!-- BLENDER: 127.0.0.1:55558 -->"
+            with patch.object(lab, "blender_info", return_value={"name": "Studio"}):
+                target = lab.approve_task_editor(source + extra)
+                self.assertEqual(target["folder"], "/Game/Demo")
+                self.assertEqual(target["required"], {"L_Test":"World","BP_Test":"Blueprint"})
+                self.assertEqual(target["blender"], "Studio")
+                self.assertIn("55558", consent.call_args.args[0])
+            with patch.object(lab, "blender_info", side_effect=OSError("offline")):
+                self.assertNotIn("blender", lab.approve_task_editor(source + extra))
+            with self.assertRaisesRegex(ValueError, "UE-ASSETS"):
+                lab.approve_task_editor(source + extra.replace(b"/Game/Demo", b"/Game/../Other"))
             consent.side_effect = RuntimeError("Cancelled")
             with self.assertRaisesRegex(RuntimeError, "Cancelled"):
                 lab.approve_task_editor(source)
@@ -134,6 +145,28 @@ class TaskTests(unittest.TestCase):
              patch.dict(os.environ, {"SWARM_NO_DASHBOARD":"1"}):
             lab.interactive(SimpleNamespace(key="test",port=1),folder,task_plan=plan)
         self.assertFalse(list(self.root.rglob("tasks.json")))
+
+    def test_git_receipts_override_chat_and_preserve_previous_checkpoint(self):
+        plan = tasks.make_plan("- Build foundation\n- Build logic\n- Write tests")
+        plan["gitProgress"] = True
+        mirror = studio.Mirror(self.root, studio.Feed(self.root/"live", True, False), plan, plan["members"])
+        rows = mirror.checklist.rows
+        head = "f"*40
+        with (self.root/"board.jsonl").open("w", encoding="utf8") as out:
+            out.write(json.dumps({"from":"builder","text":"LANDED "+head+" T01 T02"})+"\n")
+        mirror.scan()
+        self.assertNotEqual(rows["T01"]["state"],"Landed")
+        progress = {"head":head,"confirmed":{"T01":head},"passed":False}
+        (self.root/"progress.json").write_text(json.dumps(progress),encoding="utf8")
+        mirror.scan()
+        mirror.checklist.post(0,"message","BLOCKED Watchdog",git_progress=True)
+        self.assertEqual(rows["T01"]["state"],"Landed")
+        self.assertEqual(rows["T02"]["state"],"Blocked")
+        self.assertFalse(mirror.checklist.passed)
+        progress.update(passed=True,confirmed={"T01":head,"T02":head,"T03":head})
+        (self.root/"progress.json").write_text(json.dumps(progress),encoding="utf8")
+        mirror.finish({"outcome":"done","branch":{"commit":head}})
+        self.assertTrue(all(row["state"]=="Verified" for row in rows.values()))
 
     def test_evidence(self):
         plan = tasks.make_plan("- Add a.py\n- Add b.py\n- Write tests")

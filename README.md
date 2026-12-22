@@ -56,7 +56,13 @@ The verifier runs checks as separate shell calls on a clean team tip. Recognised
 
 Run `node --experimental-transform-types tests/lab-guards.mjs` to exercise the controller with disposable Git worktrees and simulated agent events.
 
-A landing report must come from the task owner and include a full Git commit ID. In a task run, every row needs an owner and a landing. A final verifier result must match the team tip. An unscoped verifier BLOCKED invalidates the sign-off and flags all rows. The dashboard counts reported landings separately from verified work. The progress bar reflects verification. For ordinary swarms these are board reports. The self-improvement launcher separately checks the Git references, candidate files and tests.
+On guarded Git task runs, the pinboard reads the controller's `progress.json` for confirmed landings. Each task needs its owner's full commit ID on the team branch. When a task names files, change at least one of those files in the checkpoint commit. A staged file or a private commit stays outstanding. Final verification requires successful checks and a verifier result for the current team tip. Older runs without Git progress data use board reports.
+
+### Coordinator recovery
+
+The coordinator watchdog works even when no one is queued. It intercepts shell imitations of swarm commands, stops a third identical tool call within eight calls and detects short cycles. Three consecutive errors, twelve tool-using replies or five minutes without yielding end the turn at a tool boundary. It leaves queued user input intact.
+
+With `keepGoing` enabled, an idle guarded team gets a repair directed to the first outstanding task owner. The controller checks staged work, private commits and team history. After all landings it wakes the verifier, then the coordinator for completion. It never commits or resets files for a worker. After two unsuccessful attempts at the same checkpoint, automatic reminders pause. Inspect the board and send a Post-it with Resume or use `/swarm triage`. This keeps unfinished worktrees available for repair.
 
 Use /swarm board and /swarm status to inspect a stalled team. Ask the owner of an unlanded commit to rebase, test, and fast-forward the local team branch, then post LANDED with the full SHA and task ID. Keep your own main checkout unchanged. Ask the verifier to check the latest team tip in its own checkout and post a result to the coordinator. After a refused finish, look for missing evidence and assign one repair. Never provide a placeholder blocker to finish. Use /swarm stop if the run cannot recover. A stopped run is preserved for inspection.
 
@@ -72,6 +78,29 @@ Use /swarm board and /swarm status to inspect a stalled team. Ask the owner of a
 To opt in, put `<!-- UE-MCP: D:/Projects/Example/Example.uproject -->` on the first line of Tasks.md using the intended project's absolute path. Save your changes in the editor, enable Unreal MCP and run option 1. Check the live path before typing `MCP`, then `TOOLS`. Without the marker, tasks use the local tools only.
 
 The approved plan exposes `ue_mcp` to members. Only the builder gets editor writes. Other workers and the verifier can inspect tools and call operations marked read-only by Unreal. Generic MCP stays disabled. The tool checks the project and editor instance when opening its session. Restart the run after an editor restart. This access can change the live project outside Git. Task folder limits are instructions for the builder. Back up valuable work before running.
+
+### Creating and checking Unreal assets
+
+Use a dedicated project folder. A sample private task header follows.
+
+```markdown
+<!-- UE-MCP: D:/Projects/Example/Example.uproject -->
+<!-- UE-ASSETS: /Game/Demo L_Demo:World BP_Mode:Blueprint SM_Table:StaticMesh -->
+<!-- BLENDER: 127.0.0.1:55558 -->
+```
+
+The second line lists required Unreal packages. The optional third line enables the local Blender add-on with newline-delimited JSON commands on port 55558. Check both editor targets at the MCP prompt. Leave Blender in Object mode. If it is offline, existing imported assets still work. A missing required mesh still blocks sign-off.
+
+Use `ue_mcp` with these arguments in the approved task. Use bare asset names without extensions.
+
+* `{"action":"asset","name":"L_Demo","args":{"kind":"level"}}` creates a saved map. Save existing work first.
+* `{"action":"asset","name":"BP_Mode","args":{"kind":"blueprint","parent":"GameModeBase"}}` creates, compiles and saves a Blueprint. Use the native Blueprint tools to add gameplay. Repeat the asset action to compile and save the updated graph.
+* Use `"parent":"UserWidget"` to create and compile a native UMG widget. Add controls through `UMGEditor.WidgetBlueprintEditorSubsystem` and include `WBP_Table:WidgetBlueprint` in the required packages for a task using that widget name.
+* `{"action":"asset","name":"SM_Table","args":{"kind":"table","color":"18564C"}}` builds a mesh and materials in a temporary Blender scene, exports binary FBX and imports it into Unreal. Other recipes include card, chip, die and actor (a simple rigged robot with a wave animation). The material recipe uses the native Unreal material factory.
+* `{"action":"stage","name":"L_Demo","args":{"gameMode":"BP_Mode","mesh":"SM_Table"}}` places the mesh and directional light and assigns the map GameMode in an empty saved level.
+* `{"action":"audit"}` inspects required files, Unreal package signatures, editor classes and dirty state. The verifier must perform this check at the final team commit and run gameplay checks separately. Package validity alone cannot establish playability.
+
+The editor adapter rejects raw filesystem, shell and arbitrary Python tool calls. The fixed import and staging routines use editor Python internally. These controls do not sandbox local worker processes. Only approve trusted tasks. The lab leaves pre-existing invalid files untouched. Use a fresh folder if a failed task already placed text in Content.
 
 For Skyhop, open `/Game/Skyhop/L_Skyhop` and press Play after the builder has saved it. The lab's Git branch holds the manifest and checks. Unreal stores the game assets in the open project.
 - Open the saved Live.html directly in Edge. Keep the whole run directory together. The feed holds 32 events per chunk. Sealed chunks support replay, the last 1,000 rows are filterable and up to 250 are visible. Click a portrait or walking character to filter. A stopped or blocked run never gets a success label.

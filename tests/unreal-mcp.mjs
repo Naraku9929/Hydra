@@ -1,11 +1,12 @@
 // Offline regression test for the scoped Unreal tool. All editor responses are fixtures.
 import assert from 'node:assert/strict'
-import {mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 const src=resolve('pi',readdirSync('pi').find(n=>n.startsWith('pi-swarm-')),'src')
 const {registerUnreal}=await import(pathToFileURL(join(src,'lab-unreal.ts')).href)
+const {audit,buildAsset}=await import(pathToFileURL(join(src,'lab-assets.ts')).href)
 const temp=mkdtempSync(join(tmpdir(),'ue-mcp-test-'))
 const original=globalThis.fetch
 const target={port:8000,instance:'approved',project:'E:/Test/Test.uproject'}
@@ -54,6 +55,40 @@ try {
     await assert.rejects(call(t,'Edit'),/Only the builder/)
   }
   await call(tool('builder'),'Edit')
+  for(const name of ['FileSystemToolset.FileSystemToolset.WriteTextFile','ShellToolset.ShellToolset.Run','editor_toolset.toolsets.python_scripting.PythonScriptingTools.execute_python']){
+    await assert.rejects(tool('builder').execute('blocked',{action:'call',name}),/cannot create/)
+  }
+  const scoped={...target,project:join(temp,'Project.uproject'),folder:'/Game/Test',required:{L_Test:'World'}}
+  process.env.LAB_UE_TASK=JSON.stringify({...scoped,project:target.project})
+  await assert.rejects(tool('qa').execute('blocked',{action:'asset',name:'L_Test',args:{kind:'level'}}),/Only the builder/)
+  await assert.rejects(tool('builder').execute('blocked',{action:'call',name:'EditorToolset.AssetToolset.SaveAsset',args:{assetPath:'/Game/Other/Level'}}),/Only edit/)
+  const folder=join(temp,'Content','Test')
+  mkdirSync(folder,{recursive:true})
+  const file=join(folder,'L_Test.umap')
+  const inspect=async name=>({returnValue:name.endsWith('GetAssetClass')?'World':false})
+  await assert.rejects(buildAsset(scoped,inspect,'../Bad',{kind:'level'}),/bare asset/)
+  await assert.rejects(audit(scoped,inspect),/Missing saved/)
+  writeFileSync(file,'[Game]\nLevelName=Fake'.repeat(30))
+  await assert.rejects(audit(scoped,inspect),/Invalid Unreal/)
+  const header=Buffer.alloc(512)
+  header.writeUInt32LE(0x9e2a83c1)
+  writeFileSync(file,header)
+  await assert.rejects(audit(scoped,async()=>({returnValue:'Material'})),/expected World/)
+  await assert.rejects(audit(scoped,async name=>({returnValue:name.endsWith('IsDirty')?true:'World'})),/Save /)
+  assert.equal((await audit(scoped,inspect)).verifiedPackages[0].bytes,512)
+  const widget=[]
+  await buildAsset(scoped,async (name,args)=>{
+    widget.push(name.split('.').pop())
+    if(name.endsWith('.CreateWidgetBlueprint')){
+      assert.equal(args.parentClass.refPath,'/Script/UMG.UserWidget')
+      writeFileSync(join(folder,'WBP_Table.uasset'),header)
+    }
+    if(name.endsWith('.GetAssetClass'))return {returnValue:'WBP_Table_C'}
+    return {returnValue:name.endsWith('.CompileWidgetBlueprint')}
+  },'WBP_Table',{kind:'blueprint',parent:'UserWidget'})
+  assert.deepEqual(widget,['Exists','CreateWidgetBlueprint','CompileWidgetBlueprint','SaveAsset','GetAssetClass','IsDirty'])
+  await assert.rejects(buildAsset(scoped,async name=>({returnValue:name.endsWith('.GetAssetClass')?'WBP_Table_C':false}),'WBP_Table',{kind:'blueprint',parent:'UserWidget'}),/Widget compile failed/)
+  process.env.LAB_UE_TASK=JSON.stringify(target)
   active='different'
   await assert.rejects(call(tool('builder'),'Edit'),/editor or project changed/)
   assert.deepEqual(calls,['Inspect','Inspect','Edit'])

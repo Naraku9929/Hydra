@@ -13,6 +13,7 @@ import { type ControllerOptions, SwarmController } from "./controller/controller
 import { hasCommit, repoRoot } from "./controller/git.ts";
 import { SCENES, type Scene } from "./fixtures/gguf-peek.ts";
 import { parseBash } from "./guard.ts";
+import { CoordinatorWatch } from "./lab-watch.ts";
 import { formatEntry, formatPage, postedText } from "./member.ts";
 import {
 	buildPlan,
@@ -115,6 +116,8 @@ export interface LiveSwarm extends SwarmSource {
 	recent(id: MemberId): string[];
 	setCoordinatorBusy(busy: boolean): void;
 	hasWaitingMember?(): boolean;
+	coordinatorStalled?(reason:string): void;
+	teamProgress?(): string;
 	recordCoordinatorUsage(delta: Usage): void;
 	/** The coordinator's SWARM.md prompt (team, board, role: coordinator). */
 	coordinatorPrompt?(): string;
@@ -391,8 +394,17 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 		// their whole batch sequential: the calls after the one that ended the turn are refused at once.
 		// While a swarm runs, a bash command that sleeps is a wait for members' posts: it is refused, and
 		// counts toward the turn's waits.
+		const watchdog=new CoordinatorWatch();
+		const guarded=()=>process.env.LAB_GUARDS==="1" && coordinatorActive && running();
 		pi.on("tool_call", (event) => {
 			if (turnEnd) return { block: true, reason: `${TURN_OVER} ${turnEnd}`, terminate: true };
+			if (guarded()) {
+				const reason=watchdog.before(event.toolName,event.input);
+				if (reason) {
+					turnEnd=reason;
+					return {block:true,reason:TURN_OVER+" "+reason,terminate:true};
+				}
+			}
 			const command = event.toolName === "bash" ? (event.input as { command?: unknown }).command : undefined;
 			if (typeof command !== "string" || !isSleep(command) || !running()) return undefined;
 			const w = waited("Not run: sleeping does not bring members' posts sooner.");
@@ -403,6 +415,11 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 		// were not refused here, the turn is aborted: it ends either way.
 		let coordinatorSteps=0;
 		pi.on("turn_end", (event, ctx) => {
+			if (guarded() && !turnEnd && watchdog.after(event.toolResults,performance.now())) {
+				turnEnd=watchdog.reason;
+				abortKeepingQueue(ctx);
+				return;
+			}
 			if (++coordinatorSteps>=12 && running()?.hasWaitingMember?.() && !turnEnd) {
 				turnEnd="Workers are queued. Yield the slot.";
 				abortKeepingQueue(ctx);
@@ -456,6 +473,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 
 		// The coordinator's own turns count toward the swarm's turn limit, and its cost toward the budget.
 		pi.on("agent_start", (_event, ctx) => {
+			watchdog.begin(performance.now());
 			coordinatorSteps=0;
 			coordinatorActive = true;
 			turnEnd = undefined;
@@ -483,6 +501,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 			usageTarget?.recordCoordinatorUsage(delta);
 		});
 		pi.on("agent_settled", (event, ctx) => {
+			if (watchdog.reason && guarded()) running()?.coordinatorStalled?.(watchdog.reason);
 			coordinatorActive = false;
 			turnEnd = undefined;
 			repliesSinceTurnEnd = 0;
@@ -864,7 +883,7 @@ export function createSwarmExtension(factory: SwarmFactory = defaultFactory) {
 				const last = page.entries.at(-1)?.seq ?? 0;
 				const polled = pagesThisTurn.has(at) && pagesThisTurn.get(at)! >= last;
 				pagesThisTurn.set(at, last);
-				if (page.entries.length && !polled) return { content: text(formatPage(page)), details: {} };
+				if (page.entries.length && !polled) return { content: text(formatPage(page)+(live?.teamProgress?.()??"")), details: {} };
 				const w = waited(
 					page.entries.length
 						? `${formatPage(page)}\n\nYou read this same page earlier in this turn, and nothing has been posted since.`
