@@ -42,6 +42,7 @@ export class Ownership {
 	owners = new Map<string,string>();
 	strict = new Set<string>();
 	tasks = new Map<string,string>();
+	taskFiles = new Map<string,string[]>();
 	dir: string;
 	constructor(plan: SwarmPlan, run: string) {
 		this.dir = join(run,"claims");
@@ -54,11 +55,13 @@ export class Ownership {
 				this.tasks.set(id!,m.id);
 			}
 			let all = true;
-			for (const line of lines) {
+			for (const [index,line] of lines.entries()) {
 				const list = line.match(/\[files?:\s*([^\]]+)\]/i)?.[1];
 				const single = line.match(/(?:^|\s)(?:own|edit|in|change|update|modify|touch)\s+(?:only\s+)?["'\x60]?([\w./-]+\.[\w-]+)["'\x60]?\s+only\b/i)
 					?? line.match(/\b(?:edit|touch|modify|change|own)\s+only\s+["'\x60]?([\w./-]+\.[\w-]+)/i);
 				const files = list?.split(",").map(f=>f.trim()) ?? (single ? [single[1]!] : []);
+				const task=items[index]?.[1];
+				if (task && files.length) this.taskFiles.set(task,files.map(key));
 				if (!files.length) all=false;
 				for (const file of files) {
 					const k = key(file);
@@ -125,6 +128,8 @@ export class Ownership {
 			}
 			if (!name) continue;
 			if (name!=="git") {
+				if (["post_message","read_board","swarm_wait","swarm_finish","ue_mcp"].includes(name))
+					throw Error("Use "+name+" directly as a tool, not through bash.");
 				if (["bash","sh","eval","pwsh","powershell","cmd"].includes(name))
 					throw Error("Run one direct command so file ownership can be checked.");
 				if (["rm","mv","cp","tee","touch","truncate","del","move","copy","patch"].includes(name) ||
@@ -135,7 +140,7 @@ export class Ownership {
 			}
 			const [op,...rest]=args;
 			if (["commit","push","rebase","merge","cherry-pick","am","apply"].includes(op!)) {
-				if (parts.length!==1 || part.words.some(w=>w.dynamic)) throw Error("Run each Git operation separately.");
+				if (parts.length!==1 || part.words.some(w=>w.dynamic)) throw Error("Run each Git operation separately. You are already in your worktree. No cd, && or variables. Use git "+op+" alone with literal arguments.");
 				if (op==="commit") {
 					if (rest.length!==2 || rest[0]!=="-m") throw Error("Stage owned files, then use git commit -m with a message.");
 					this.diff(cwd,id,["--cached"]);

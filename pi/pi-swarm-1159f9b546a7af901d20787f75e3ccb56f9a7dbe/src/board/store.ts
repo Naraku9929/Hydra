@@ -183,7 +183,7 @@ export class LocalBoard implements BoardBackend {
 		return () => this.listeners.delete(wake);
 	}
 
-	writeJson(name: "plan.json" | "members.json" | "results.json", data: unknown): void {
+	writeJson(name: "plan.json" | "members.json" | "results.json" | "progress.json", data: unknown): void {
 		writeFileSync(join(this.dir, name), `${JSON.stringify(data, null, "\t")}\n`);
 	}
 }

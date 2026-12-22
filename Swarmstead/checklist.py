@@ -48,11 +48,31 @@ class Checklist:
         if len(pending) == 1 and pending[0]["state"] == "Queued":
             self.change(pending[0], "Working")
 
-    def post(self, i, kind, text):
+    def reconcile(self, progress):
+        """Only controller-checked task receipts count for a guarded Git run."""
+        if not isinstance(progress, dict) or not isinstance(progress.get("confirmed"), dict):
+            return
+        head = str(progress.get("head", ""))
+        if not re.fullmatch(SHA, head):
+            return
+        self.passed = head if progress.get("passed") is True else None
+        for key, row in self.rows.items():
+            sha = str(progress["confirmed"].get(key, ""))
+            if row["owner"] is None:
+                continue
+            if re.fullmatch(SHA, sha):
+                self.landings[key] = sha
+                self.change(row, "Landed", sha[:10])
+            elif self.landings.pop(key, None) and row["state"] == "Landed":
+                self.change(row, "Unconfirmed", "Awaiting Git confirmation")
+
+    def post(self, i, kind, text, *, git_progress=False):
         match = STATUS.match(text)
         if not match:
             return
         verb = match[1].upper()
+        if git_progress and verb in ("PASS", "LANDED"):
+            return
         rest = text[match.end():].lstrip(" :,-")
         sha = re.match(SHA, rest.removeprefix("#"), re.I)
         verifier = i in self.verifiers
@@ -69,6 +89,8 @@ class Checklist:
                 self.passed = None
             if not targets:
                 targets = owned
+                if git_progress and len(owned) > 1:
+                    targets = [r for r in owned if r["key"] not in self.landings][:1]
         elif not ids and len(owned) == 1:
             targets = owned
         for row in targets:

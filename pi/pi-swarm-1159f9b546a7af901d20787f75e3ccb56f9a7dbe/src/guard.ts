@@ -415,6 +415,8 @@ export function bashRefusal(command: string, ctx: GuardContext): string | undefi
 
 	const checkSimple = (s: Simple): string | undefined => {
 		for (const w of s.writes) {
+			// Git Bash's literal null sink is not an out-of-tree file write.
+			if (!w.dynamic && w.text === "/dev/null") continue;
 			const why = writeRefusal(w, "writing to");
 			if (why) return why;
 		}

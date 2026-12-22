@@ -3,7 +3,7 @@
 // The coordinator is the user's own Pi session; its mentions are handed to the extension.
 import { randomBytes } from "node:crypto";
 import { Review } from "../lab-review.ts";
-import { checkTaskSource, message } from "../lab-guard.ts";
+import { checkTaskSource, gitCheck, message } from "../lab-guard.ts";
 import { TurnWatch } from "../lab-watch.ts";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
@@ -377,6 +377,10 @@ export class SwarmController implements SwarmSource {
 	private coordinatorPosts = 0;
 	private branchHead: string | undefined;
 	private review?: Review;
+	private recoveryReason?: string;
+	private recoveryKey="";
+	private recoveryCount=0;
+	private recoveryPaused=false;
 	private noteTimer?: ReturnType<typeof setInterval>;
 	private watches = new Map<string,TurnWatch>();
 	private approvedHead?: string;
@@ -742,6 +746,7 @@ export class SwarmController implements SwarmSource {
 			runId: this.runId,
 			...plan,
 			commit: this.commit,
+			gitProgress: Boolean(this.review?.files.tasks.size),
 			branch: this.branch,
 			policy: this.opts.policy,
 			prompts: { sources: this.prompts.sources, hash: this.prompts.hash },
@@ -987,6 +992,7 @@ export class SwarmController implements SwarmSource {
 				(req.draft.to??[]).map(t=>t.replace(/^@/,"")),req.tested);
 			const entry = this.board.postSync(member, req.draft);
 			accept?.();
+			if (accept) this.recordProgress();
 			m.posts++;
 			// From a member's session (not a test's or the controller's post): the sign-off counts only
 			// if the member's last command ended at the commit its checkout is at now.
@@ -1025,6 +1031,7 @@ export class SwarmController implements SwarmSource {
 	};
 
 	private onPost(e: BoardEntry): void {
+		if (e.from==="user") this.resetRecovery();
 		const author = this.members.get(e.from);
 		// A sign-off in subfolder mode speaks for the folders as they are now (later edits undo it), and
 		// only if the verifier's folder holds the workers' files as they are.
@@ -1098,6 +1105,7 @@ export class SwarmController implements SwarmSource {
 		else {
 			this.pump();
 			this.endIfBudgetHeld();
+			if (this.recoveryReason && this.idle()) this.recoverIdle(this.clock());
 		}
 		this.emit();
 	}
@@ -1128,6 +1136,7 @@ export class SwarmController implements SwarmSource {
 	/** Post as the coordinator (the user's session). */
 	/** A post by the coordinator (the user's session), under the same board rules as members. */
 	post(draft: Parameters<LocalBoard["postSync"]>[1]): BoardEntry {
+		this.review?.checkClaim(draft.text??"");
 		this.board.checkRules("coordinator", draft.text ?? "");
 		const entry = this.board.postSync("coordinator", draft);
 		this.coordinatorPosts++;
@@ -1156,7 +1165,98 @@ export class SwarmController implements SwarmSource {
 	 * rule and the next action. Empty when a project switches the section off.
 	 */
 	coordinatorWake(): string {
-		return section(this.prompts, "wake: coordinator", this.coordinatorVars()) ?? "";
+		return (section(this.prompts, "wake: coordinator", this.coordinatorVars()) ?? "") + this.teamProgress();
+	}
+
+	teamProgress(): string {
+		if (!this.review?.files.tasks.size) return "";
+		try { return "\n"+this.review.progress().facts; }
+		catch { return "\nCannot confirm team Git history. Report the blocker. Do not claim completion."; }
+	}
+
+	private recordProgress():void {
+		if (!this.review?.files.tasks.size) return;
+		try {
+			const {head,confirmed,passed}=this.review.progress();
+			this.board.writeJson("progress.json",{head,confirmed:Object.fromEntries(confirmed),passed});
+			if (this.recoveryPaused && head!==this.recoveryKey.split("|")[0]) this.resetRecovery();
+		} catch {
+			this.opts.onNotice?.("Could not confirm Git progress for the pinboard. Check the team branch.");
+		}
+	}
+
+	coordinatorStalled(reason:string): void {
+		if (this.ended || this.finishing) return;
+		this.recoveryReason=reason;
+		this.board.postSync("system",{kind:"alert",to:[],text:"Coordinator watchdog ended the turn. "+reason});
+	}
+
+	private resetRecovery():void {
+		this.recoveryPaused=false;
+		this.recoveryCount=0;
+		this.recoveryKey="";
+		this.recoveryReason=undefined;
+	}
+
+	private pauseRecovery(reason:string):void {
+		if (this.recoveryPaused) return;
+		this.recoveryPaused=true;
+		this.recoveryReason=undefined;
+		this.phase="stalled";
+		const text="Automatic recovery paused. "+reason+" Worktrees kept. Use a task Post-it with Resume or /swarm triage.";
+		this.board.postSync("system",{kind:"alert",to:[],text});
+		this.opts.onNotice?.(text);
+	}
+
+	// Only intervene between turns. Never stage, commit, push or reset on a worker's behalf.
+	private recoverIdle(now:number):void {
+		if (!this.review || !this.opts.policy.keepGoing || this.ended || this.ending || this.finishing ||
+			this.stuck || this.stuckEnd || !this.idle() || this.recoveryPaused || !this.budgetAllows()) return;
+		this.lastNudgeAt=now;
+		this.recoveryReason=undefined;
+		try {
+			const state=this.review.progress();
+			const [task,owner]=state.pending[0]??[];
+			const verifier=this.plan.members.find(m=>m.role==="verifier")?.id;
+			const id=owner??(state.passed || !this.review.files.tasks.size ? "coordinator" : verifier);
+			if (!id) return this.pauseRecovery("No verifier is available.");
+			const key=state.head+"|"+(state.passed?"pass":task??"verify");
+			if (this.recoveryKey!==key) {
+				this.recoveryCount=0;
+				this.recoveryKey=key;
+			}
+			if (this.recoveryCount>=2) return this.pauseRecovery("Two attempts without a new checkpoint for "+(task??id)+". "+state.facts);
+			const member=this.members.get(id);
+			if (id!=="coordinator" && (!member?.child || member.stopping || member.child.exited))
+				return this.pauseRecovery(id+" has no live session.");
+			let repair=state.passed ? "Call swarm_finish with the verified result." :
+				"Check the board once. Assign one concrete repair and end the turn. Never poll or echo commands.";
+			if (member && task) {
+				const privateTip=gitCheck(member.cwd,"rev-parse","HEAD");
+				const dirty=gitCheck(member.cwd,"status","--porcelain","--untracked-files=normal");
+				const ahead=privateTip!==state.head && Number(gitCheck(this.root,"rev-list","--count",state.head+".."+privateTip,"--"))>0;
+				const staged=gitCheck(member.cwd,"diff","--cached","--name-only");
+				const prefix=staged ? "Staged work is uncommitted. Inspect git diff --cached. If complete, run git commit -m \"Complete "+task+"\" alone." :
+					dirty ? "Uncommitted work exists. Check git status --short. Finish the task and stage only its assigned files." :
+					ahead ? "Private commit "+privateTip+" is missing from the team branch. Rebase and retest before pushing." :
+					privateTip!==this.review.base && !this.review.ownersByCommit.has(privateTip)
+						? "Inspect git show --stat HEAD. If this is your completed commit on the team branch, report it with its full SHA."
+						: "Resume your brief at "+task+". Check git status --short and complete this item.";
+				repair=task+" only. "+prefix+" Stay in your own worktree. Use one command per bash call, no cd or &&. "+
+					"After commit: git rebase "+this.branch+" then test, then git push . HEAD:"+this.branch+
+					". Use post_message (not bash) for LANDED <full HEAD SHA> "+task+" or BLOCKED "+task+" with the error.";
+			} else if (id===verifier) {
+				repair="Inspect the team tip. Run the required checks separately."+(this.review.editor?" Run ue_mcp action audit.":"")+
+					" Use post_message for PASS "+state.head+" with evidence as a result, or report a specific failure.";
+			}
+			this.recoveryCount++;
+			this.watches.get(id)?.resume();
+			this.clearStall();
+			this.board.postSync("system",{kind:"system",to:[id],
+				text:"Recovery "+this.recoveryCount+"/2 for "+id+". "+state.facts+" "+repair});
+		} catch (err) {
+			this.pauseRecovery("Git or worktree check failed. "+message(err).replaceAll("@","＠"));
+		}
 	}
 
 	/** Milliseconds left in a timed run; undefined without a time limit or before it starts. */
@@ -1476,7 +1576,9 @@ export class SwarmController implements SwarmSource {
 			...promptVars(this.plan, m.plan, m.cwd, this.branch, this.noGit, this.root),
 			...this.finishVars(),
 		});
-		return [`New posts for you on the swarm board: ${which}.`, this.checkoutNote(latest), wake]
+		const next=this.review && [...this.review.files.tasks].find(([id,owner])=>owner===m.plan.id && !this.review!.landed.has(id));
+		return [`New posts for you on the swarm board: ${which}.`, this.checkoutNote(latest), wake,
+			next?"Next unconfirmed checkpoint: "+next[0]+". Use one shell command per call from your own worktree.":""]
 			.filter(Boolean)
 			.join("\n\n");
 	}
@@ -1603,7 +1705,12 @@ export class SwarmController implements SwarmSource {
 		if (action==="blocked") {
 			this.board.postSync(m.plan.id,{kind:"message",to:["coordinator"],
 				text:"BLOCKED Watchdog paused this session after "+watch.pause+". Send one specific repair to resume it."});
-			this.review?.post(m.plan.id,m.plan.role,m.cwd,"BLOCKED",false,[])?.();
+			// A verifier timeout invalidates the tests, not the workers' accepted commits.
+			if (this.review && m.plan.role==="verifier") {
+				this.review.pass=undefined;
+				this.review.tests.clear();
+			} else this.review?.post(m.plan.id,m.plan.role,m.cwd,"BLOCKED",false,[])?.();
+			this.recordProgress();
 		} else {
 			this.board.postSync("system",{kind:"system",to:[],text:m.plan.id+" yielded its slot and will resume at the back of the queue."});
 		}
@@ -1768,10 +1875,10 @@ export class SwarmController implements SwarmSource {
 		// Everyone parked for a full monitor interval: send the coordinator back to work.
 		const quietFor = Math.min(now - this.lastNudgeAt, now - (this.board.entries.at(-1)?.ts ?? now));
 		if (!this.idle() || quietFor < (this.opts.monitorIntervalMs ?? 30_000)) return;
-		// One coordinator reminder per stalled handoff. Monitor alerts and the reminder
-		// itself are not evidence of progress. A paused worker needs a repair or user input.
-		if (this.review && this.lastNudgeAt && [...this.watches.values()].some(w => w.held) &&
-			!this.board.entries.some(e => e.ts > this.lastNudgeAt && e.from !== "system" && e.from !== "monitor")) return;
+		if (this.review) {
+			this.recoverIdle(now);
+			return;
+		}
 		const reminder = section(this.prompts, "keep-going", this.runVars(left !== undefined ? left / 60_000 : undefined));
 		// The finish rule contains @verifier. Mention expansion would wake it on every idle tick.
 		const text = this.review ? reminder.replace(/@(?=[\w-])/g, "") : reminder;
@@ -1809,6 +1916,7 @@ export class SwarmController implements SwarmSource {
 	}
 
 	nudge(id: MemberId): string {
+		this.resetRecovery();
 		this.watches.get(id)?.resume();
 		const author = this.board.roster.includes("monitor") ? "monitor" : "system";
 		const e = this.board.postSync(author, {
@@ -1832,6 +1940,7 @@ export class SwarmController implements SwarmSource {
 	async replace(id: MemberId): Promise<string> {
 		const m = this.members.get(id);
 		if (!m) return `@${id} is not a member`;
+		this.resetRecovery();
 		m.stopping = true;
 		await m.child?.stop(3000);
 		m.baseUsage = m.usage;

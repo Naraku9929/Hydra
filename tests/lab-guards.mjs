@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
-import {mkdirSync,mkdtempSync,writeFileSync,rmSync,readdirSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync,readdirSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -14,7 +14,8 @@ const {DEFAULT_POLICY}=await load('policy')
 const {buildPlan}=await load('plan')
 const {Ownership,gitCheck,checkTaskSource}=await load('lab-guard')
 const {Review,checkName}=await load('lab-review')
-const {TurnWatch}=await load('lab-watch')
+const {TurnWatch,CoordinatorWatch}=await load('lab-watch')
+const {bashRefusal}=await load('guard')
 const {default:memberExtension}=await load('member')
 const root=mkdtempSync(join(tmpdir(),'lab checks '))
 process.env.LAB_GUARDS='1'
@@ -30,6 +31,8 @@ const plan=buildPlan({id:'tasks-watch',goal:'Run python -m unittest and node tes
 let controller
 try{
   const source=join(root,'Tasks.md')
+  assert.equal(bashRefusal('ls Content 2>/dev/null',{cwd:root}),undefined)
+  assert.match(bashRefusal('ls Content 2>../wrong',{cwd:root}),/outside/)
   const saved='- [ ] Write tests'
   const meta={LAB_TASK_FILE:source, LAB_TASK_ID:plan.id, LAB_TASK_DIGEST:createHash('sha256').update(saved).digest('hex')}
   assert.throws(()=>checkTaskSource({...plan,goal:'T01. Tasks.md'},meta),/filename/)
@@ -53,6 +56,7 @@ try{
   const files=proof.files
   const tool=(id,kind,input)=>files.tool(root,id,'main',kind,input)
   assert.throws(()=>tool('builder','edit',{path:'studio.html'}),/belongs/)
+  assert.throws(()=>tool('builder','bash',{command:'post_message hello'}),/directly as a tool/)
   assert.throws(()=>tool('builder','write',{path:'README.md'}),/outside/)
   assert.throws(()=>tool('builder','bash',{command:'echo wrong > studio.html'}),/belongs/)
   assert.throws(()=>tool('ui','write',{path:'studio.html',content:'<<<<<<< HEAD\n'}),/marker/)
@@ -73,6 +77,15 @@ try{
   assert.throws(()=>land('builder',a,'T02'),/assigned/)
   assert.throws(()=>land('builder','f'.repeat(40),'T01'),/HEAD/)
   land('builder',a,'T01')
+  const checkpoints=new Review({...plan,goal:'T01. Build\nT02. Rules',members:[{
+    id:'builder',role:'worker',brief:'T01. [files: checklist.py] Build\nT02. [files: rules.py] Rules'
+  }]},dir,root,base,'main')
+  const claim=task=>checkpoints.post('builder','worker',root,'LANDED '+a+' '+task,false,[])()
+  assert.throws(()=>claim('T02'),/no owned file/)
+  claim('T01')
+  checkpoints.post('builder','worker',root,'BLOCKED Watchdog timeout',false,[])()
+  assert.deepEqual(checkpoints.progress().pending,[['T02','builder']])
+  assert.equal(checkpoints.progress().confirmed.get('T01'),a)
   assert.throws(()=>proof.audit(a),/Missing/)
   stage('studio.html','<main>OK</main>\n')
   commit('ui')
@@ -96,8 +109,27 @@ try{
   runPython()
   assert.throws(pass,/feed-reader/)
   check('node tests/feed-reader.cjs','ok')
+  const assetDir=join(root,'.pi','Content','Demo')
+  mkdirSync(assetDir,{recursive:true})
+  const map=join(assetDir,'L_Test.umap')
+  proof.editor={project:join(root,'.pi','Demo.uproject'),folder:'/Game/Demo',required:{L_Test:'World'}}
+  writeFileSync(map,'[Game]\nLevelName=Bad')
+  assert.throws(pass,/action audit/)
+  const audit=(isError=false)=>{
+    proof.observe(root,{type:'tool_execution_start',toolCallId:'u',toolName:'ue_mcp',args:{action:'audit'}})
+    proof.observe(root,{type:'tool_execution_end',toolCallId:'u',toolName:'ue_mcp',isError})
+  }
+  audit(true)
+  assert.throws(pass,/action audit/)
+  const header=Buffer.alloc(512)
+  header.writeUInt32LE(0x9e2a83c1)
+  writeFileSync(map,header)
+  audit()
   pass()
   assert.equal(proof.finish(),b)
+  writeFileSync(map,Buffer.concat([header,header]))
+  assert.throws(()=>proof.finish(),/packages changed/)
+  proof.editor=undefined
   check('node tests/feed-reader.cjs','failed',true)
   assert.throws(()=>proof.finish(),/PASS/)
   runPython()
@@ -120,6 +152,23 @@ try{
   assert.throws(()=>proof.audit(c),/belongs/)
   console.log('Ownership, conflicts, Git ancestry, stale/failed/empty verifier results passed')
 
+  const coord=new CoordinatorWatch()
+  coord.begin(0)
+  assert.match(coord.before('bash',{command:'echo "SWARM_TRIAGE"'}),/shell/)
+  coord.begin(0)
+  const poll={command:"tail -1 .pi/swarms/run/board.jsonl"}
+  assert.equal(coord.before('bash',poll),undefined)
+  assert.equal(coord.before('bash',poll),undefined)
+  assert.match(coord.before('bash',poll),/Repeated/)
+  coord.begin(0)
+  assert.equal(coord.before('bash',poll),undefined)
+  assert.match(coord.after([{isError:true},{isError:true},{isError:true}],1),/failed/)
+  coord.begin(0)
+  for(let i=0;i<11;i++) assert.equal(coord.after([{isError:false}],i),undefined)
+  assert.match(coord.after([{isError:false}],12),/limit/)
+  coord.begin(0)
+  assert.match(coord.after([{isError:false}],300000),/limit/)
+  console.log('Coordinator echo, repeated poll, error, step and duration limits passed')
   const watch=new TurnWatch()
   watch.begin(0)
   watch.event({type:'tool_execution_start',toolCallId:'42',toolName:'bash'})
@@ -175,22 +224,7 @@ try{
   assert.equal(aborts[1],'ui')
   assert.ok(controller.board.entries.some(e=>e.text.startsWith('BLOCKED Watchdog')&&e.to.includes('coordinator')))
   await controller.onSettled(ui,true)
-  assert.equal(controller.watches.get('ui').held,true)
-  // Simulate idle monitor ticks with a paused owner. Do not repeatedly wake the verifier.
-  const idle=controller.idle, reminder=controller.prompts.sections['keep-going']
-  controller.opts.policy.keepGoing=true
-  controller.prompts.sections['keep-going']='Ask @verifier only after landings.'
-  controller.idle=()=>true
-  const startIdle=Date.now()+65000
-  const previousPosts=controller.board.entries.length
-  controller.timedNudges(startIdle)
-  assert.equal(controller.board.entries.length,previousPosts+1)
-  assert.deepEqual(controller.board.entries.at(-1).to,['coordinator'])
-  controller.timedNudges(startIdle+65000)
-  assert.equal(controller.board.entries.length,previousPosts+1)
-  controller.idle=idle
   controller.opts.policy.keepGoing=false
-  controller.prompts.sections['keep-going']=reminder
   const sendNote=(owner,resume)=>{
     writeFileSync(join(inbox,'a'.repeat(24)+'.json'),JSON.stringify({key:'T02',owner,resume,text:'Check layout @builder'}))
   }
@@ -223,6 +257,45 @@ try{
   const success={...plan,id:'tasks-complete',goal:'Run python -m unittest\nT01. Fix verification',
     members:plan.members.filter(m=>m.id!=='ui')}
   const spawn=controller.spawnChild
+  controller=new SwarmController({cwd:root,plan:success,policy:{...DEFAULT_POLICY,maxActiveTurns:1,keepGoing:true},
+    monitorIntervalMs:60000,finishGraceMs:0})
+  controller.spawnChild=spawn
+  await controller.start()
+  const stalled=controller.members.get('builder')
+  const waiting=controller.members.get('verifier')
+  writeFileSync(join(stalled.cwd,'checklist.py'),'saved=True\n')
+  git(stalled.cwd,'add','checklist.py')
+  await controller.handle('builder',{op:'read'})
+  await controller.onSettled(stalled,false)
+  await controller.handle('verifier',{op:'read'})
+  await controller.onSettled(waiting,false)
+  assert.ok(controller.idle())
+  controller.watches.get('builder').held=true
+  controller.setCoordinatorBusy(true)
+  controller.coordinatorStalled('Repeated bash call without yielding.')
+  controller.setCoordinatorBusy(false)
+  assert.equal(controller.watches.get('builder').held,false,JSON.stringify(controller.board.entries.slice(-2)))
+  assert.equal(wakes.at(-1),'builder')
+  assert.deepEqual(controller.board.entries.at(-1).to,['builder'])
+  assert.match(controller.board.entries.at(-1).text,/Staged work is uncommitted/)
+  assert.equal(controller.review.landed.size,0)
+  const tick=Date.now()
+  for(let i=1;i<=2;i++){
+    await controller.handle('builder',{op:'read'})
+    await controller.onSettled(stalled,false)
+    controller.timedNudges(tick+65000*i)
+  }
+  assert.ok(controller.recoveryPaused)
+  assert.equal(controller.board.entries.filter(e=>e.text.startsWith('Recovery ')).length,2)
+  const posts=controller.board.entries.length
+  controller.timedNudges(tick+65000*3)
+  assert.equal(controller.board.entries.length,posts)
+  assert.equal(git(stalled.cwd,'diff','--cached','--name-only'),'checklist.py')
+  assert.equal(controller.review.tip(),controller.review.base)
+  controller.nudge('builder')
+  assert.equal(controller.recoveryPaused,false)
+  await controller.stop('Recovery test ended')
+  console.log('Parked builder recovery, bounded retries, manual resume and staged work preservation passed')
   controller=new SwarmController({cwd:root,plan:success,policy:{...DEFAULT_POLICY,maxActiveTurns:1},
     monitorIntervalMs:60000,finishGraceMs:0})
   controller.spawnChild=spawn
@@ -237,10 +310,17 @@ try{
   git(builder.cwd,'commit','-qm','implement')
   const tip=git(builder.cwd,'rev-parse','HEAD')
   const report='LANDED '+tip+' T01'
+  assert.throws(()=>controller.post({to:['builder'],text:'T01 is already LANDED!'}),/Unconfirmed/)
+  await assert.rejects(post('builder','T01 deck tests LANDed!'),/Unconfirmed/)
+  assert.match(controller.teamProgress(),/Outstanding: T01/)
   await assert.rejects(post('builder',report),/not on swarm\//)
   controller.review.files.tool(builder.cwd,'builder',controller.branch,'bash',{command:'git push . HEAD:'+controller.branch})
   git(root,'update-ref','refs/heads/'+controller.branch,tip,start)
   await post('builder',report)
+  const progress=()=>JSON.parse(readFileSync(join(controller.runDir,'progress.json'),'utf8'))
+  assert.deepEqual(progress(),{head:tip,confirmed:{T01:tip},passed:false})
+  assert.match(controller.teamProgress(),/Confirmed: T01=/)
+  assert.match(controller.teamProgress(),/Current verifier PASS: no/)
   await controller.onSettled(builder,false)
   for(let n=0;n<200 && wakes.at(-1)!=='verifier';n++)await new Promise(resolve=>setTimeout(resolve,50))
   assert.equal(git(verifier.cwd,'rev-parse','HEAD'),tip)
@@ -252,6 +332,8 @@ try{
   controller.onEvent(verifier,{type:'tool_execution_end',toolCallId:'test',toolName:'bash',isError:false,
     result:{content:[{type:'text',text:actual.stderr}]}})
   await post('verifier','PASS '+tip,'result',tip)
+  assert.match(controller.teamProgress(),/Current verifier PASS: yes/)
+  assert.equal(progress().passed,true)
   await controller.onSettled(verifier,false)
   const result=await controller.finish('Tested isolated run')
   assert.equal(result.outcome,'done',result.refused)

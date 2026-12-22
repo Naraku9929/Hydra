@@ -494,6 +494,10 @@ Use python -B -m unittest discover, pytest, node tests/<file>, or a project test
 runner. A status command cannot prove a test. Send PASS only after all landings.
 
 Use narrow searches and short excerpts. Never dump session JSONL into the prompt.
+Use read_board, post_message and swarm_wait as tools, never as shell commands.
+The coordinator relies on confirmed Git receipts and yields after dispatch.
+Never poll board files, echo triage instructions or reassign a worker's files.
+Workers already start in their own worktree. Use separate commands without cd or &&.
 If a worker is paused, read its board message and send a specific repair.
 ## board""", 1)
             adapted = profile / "SWARM.md"
@@ -542,6 +546,9 @@ def interactive(server, folder, *, tools=True, mcp_enabled=False, extra=None, pr
                            LAB_TASK_FILE=str(ROOT / "Tasks.md"))
             if task_editor:
                 # Only the member extension exposes this server. Keep generic Pi MCP disabled.
+                if task_editor.get("blender"):
+                    task_editor = dict(task_editor, exchange=str(Path(tmp).resolve()))
+                    env["LAB_PORTS"] += ",55558"
                 env.update(LAB_UE_TASK=json.dumps(task_editor),
                            LAB_PORTS=env["LAB_PORTS"] + "," + str(task_editor["port"]))
             args.append("/swarm plan " + Path(os.path.relpath(path, folder)).as_posix())
@@ -599,6 +606,16 @@ def mcp():
                                     instance.get("projectFile"), ", ".join(tools)]))
 
 
+def blender_info():
+    with socket.create_connection(("127.0.0.1", 55558), timeout=3) as conn:
+        conn.sendall(b'{"command":"get_scene_info","params":{}}\n')
+        with conn.makefile("rb") as stream:
+            data = json.loads(stream.readline(8192))
+    if not isinstance(data.get("name"), str) or not isinstance(data.get("object_count"), int):
+        raise ValueError("Unexpected Blender response")
+    return data
+
+
 def approve_task_editor(saved):
     """A task file may request a project. Only an explicit console approval enables it."""
     line = saved.decode("utf-8-sig").lstrip().partition("\n")[0].strip()
@@ -619,10 +636,31 @@ def approve_task_editor(saved):
             or Path(actual) != expected or not expected.is_file()
             or not {"list_toolsets", "describe_toolsets", "describe_tools", "call_tool"}.issubset(tools)):
         raise RuntimeError(f"Expected UE 5.9 MCP for {expected}. Found {actual or 'unknown project'}.")
+    target = dict(port=MCP_PORT, project=actual, instance=instance["instanceId"])
+    lines = saved.decode("utf-8-sig").splitlines()
+    extra = ""
+    for line in lines:
+        if line.strip().startswith("<!-- UE-ASSETS:"):
+            match = re.fullmatch(r"<!-- UE-ASSETS: (/Game/\w+) ((?:\w+:\w+)(?: \w+:\w+)*) -->", line.strip(), re.ASCII)
+            if not match or "folder" in target:
+                raise ValueError("Use one UE-ASSETS marker with /Game/Folder Name:Class pairs.")
+            folder, entries = match.groups()
+            required = dict(pair.split(":") for pair in entries.split())
+            if len(required) != len(entries.split()):
+                raise ValueError("Duplicate required asset.")
+            target.update(folder=folder, required=required)
+            extra += f"\nRequired assets in {folder}: {entries}"
+    if "<!-- BLENDER: 127.0.0.1:55558 -->" in lines and target.get("folder"):
+        try:
+            scene = blender_info()
+            target["blender"] = scene["name"]
+            extra += f"\nBlender 127.0.0.1:55558 ({scene['name']}) enabled for builder recipes and FBX import."
+        except (OSError, ValueError, AttributeError) as exc:
+            say("Optional Blender unavailable. Use native Unreal tools.", exc)
     confirm(f"UE {instance['engineVersion']} | {actual}\n"
             "Builder can change live assets outside Git. QA and verifier can inspect them. "
-            "Save other work first. Git rollback cannot undo editor changes.", "MCP")
-    return dict(port=MCP_PORT, project=actual, instance=instance["instanceId"])
+            "Save other work first. Git rollback cannot undo editor changes." + extra, "MCP")
+    return target
 
 
 def testnames():

@@ -3,6 +3,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { audit, buildAsset, ensureClean, stage } from "./lab-assets.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const blocked = /^(?:FileSystemToolset|ShellToolset|Engine\.ConsoleSubsystem|editor_toolset\.toolsets\.python_scripting|SourceControl|LiveCodingToolset|PluginToolset|ConfigSettingsToolset|AIAssistantEditor|AgentPluginToolset)(?:\.|$)/i;
+const denied = "Use action asset with a bare name and args.kind level/blueprint/material/table/card/chip/die/actor. Filesystem, shell and raw scripts cannot create editor assets here.";
 
 export function registerUnreal(pi: ExtensionAPI, member: string) {
 	const env = process.env;
@@ -52,15 +57,18 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 		const result = await rpc("tools/call",{name,arguments:args},signal);
 		const text = result.content?.map((c:{text?:string})=>c.text).filter(Boolean).join("\n") || "";
 		if (result.isError) throw Error(text.slice(0,1600) || "Unreal MCP call failed");
+		if (/^(?:Not run:|Function .* was called with|Error:|Traceback |Failed to )/i.test(text)) throw Error(text.slice(0,900));
 		if (result.structuredContent) return result.structuredContent;
 		try { return JSON.parse(text); } catch { return text; }
 	}
 	pi.registerTool({
 		name:"ue_mcp", label:"Unreal 5.9 MCP", executionMode:"sequential",
 		description:"Project "+target.project+". "+(writer?"Builder has live editor access.":"Read-only inspection.")+
-			" Use tools with name EditorToolset.LevelToolset or BlueprintToolsets.BlueprintToolset. Copy an exact returned name into schema, then call with args as a JSON object. Use list with a filter to find other toolsets.",
+			(target.folder ? " Folder "+target.folder+". Use action audit to verify required packages "+JSON.stringify(target.required)+"."+
+			(writer?" Use action asset, name bare e.g. BP_Game, args {kind:blueprint,parent:GameModeBase}. Kinds level, blueprint, material"+(target.blender?", Blender table/card/chip/die or animated robot actor, optional color RRGGBB":"")+". Reuse existing assets.":""):"")+
+			" Use tools with name EditorToolset.LevelToolset or BlueprintToolsets.BlueprintToolset. Copy an exact returned name into schema, then call with args as a JSON object. Never write text assets.",
 		parameters:Type.Object({
-			action: Type.String({enum:["list","tools","schema","call"]}),
+			action: Type.String({enum:["list","tools","schema","call",...(target.folder?(writer?["asset","stage","audit"]:["audit"]):[])]}),
 			name: Type.Optional(Type.String()),
 			args: Type.Optional(Type.Object({}, {additionalProperties:true})),
 			filter: Type.Optional(Type.String({description:"Substring filter for list or tools"})),
@@ -68,15 +76,32 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 		}),
 		async execute(_id, params, signal) {
 			const {action, name="", args={}, filter="", offset=0} = params;
-			if (action === "call" && offset) throw Error("Cannot page a live action. Inspect its result instead.");
-			await (connected ??= connect());
+			if (["call","asset","stage"].includes(action) && offset) throw Error("Cannot page a live action. Inspect its result instead.");
+			if (blocked.test(name)) throw Error(denied);
+			await (connected ??= connect().catch(e=>{connected=undefined; throw e;}));
+			const call = async (method:string, arguments_:object)=>{
+				const idx=method.lastIndexOf(".");
+				for(let attempt=0;;attempt++){
+					try {
+						return await invoke("call_tool",{toolset_name:method.slice(0,idx),tool_name:method.slice(idx+1),arguments:arguments_},signal);
+					} catch(error) {
+						// Retry only when the editor explicitly confirms nothing was executed.
+						if(attempt>=3 || !(error instanceof Error) || !/^Not run: .*slow task.*This call made no changes\./.test(error.message)) throw error;
+						await sleep(600*2**attempt,undefined,{signal});
+					}
+				}
+			};
 			let value;
-			if (action === "list" || action === "tools") {
+			if(action==="asset" || action==="audit" || action==="stage"){
+				if(!target.folder) throw Error("Add UE-ASSETS to the approved task.");
+				if(action!=="audit"&&!writer) throw Error("Only the builder can change the live editor.");
+				value=action==="stage"?await stage(target,call,name,args):action==="asset"?await buildAsset(target,call,name,args):await audit(target,call);
+			} else if (action === "list" || action === "tools") {
 				const lines = action === "list"
 					? String(await invoke("list_toolsets",{},signal)).split("\n").filter(l=>l.startsWith("- ") && l.includes(":")).map(l=>l.slice(2,l.indexOf(":")))
 					: (await invoke("describe_toolsets",{toolset_names:[name],include_schemas:false},signal)).toolsets?.[name]?.tools?.map((t:{name:string})=>t.name);
 				if (!lines) throw Error("Unknown toolset. Use list with a filter.");
-				value = lines.filter((l:string)=>l.toLowerCase().includes(filter.toLowerCase())).join("\n") || "No matching tools";
+				value = lines.filter((l:string)=>!blocked.test(l)&&l.toLowerCase().includes(filter.toLowerCase())).join("\n") || "No matching tools";
 			} else if (action === "schema" || action === "call") {
 				const dot = name.lastIndexOf(".");
 				if (dot<1) throw Error("Use the full name from tools.");
@@ -89,9 +114,22 @@ export function registerUnreal(pi: ExtensionAPI, member: string) {
 				}
 				if (action === "schema") value = schema;
 				else {
-					if (!writer && (schema.annotations?.accessMode !== "read" || schema.annotations?.readOnlyHint !== true))
-						throw Error("Only the builder can change the live editor.");
-					value = await invoke("call_tool",{toolset_name:name.slice(0,dot),tool_name:name.slice(dot+1),arguments:args},signal);
+					if (schema.annotations?.accessMode !== "read" || schema.annotations?.readOnlyHint !== true) {
+						if(!writer) throw Error("Only the builder can change the live editor.");
+						if(target.folder){
+							if(!/^(?:EditorToolset\.|BlueprintToolsets\.|UMGEditor\.|UnrealEd\.EditorActorSubsystem\.|AnimBlueprintToolset\.|InputToolset\.|ControlRigEditor\.|LevelSequenceEditor\.|IKRigEditor\.)/.test(name)
+								|| /\.(?:Delete|Move|ExitEditor|SaveAll|CreateLevel)$/.test(name)) throw Error(denied);
+							for(const match of JSON.stringify(args).matchAll(/\/Game\/[\w/]+/gi))
+								if (match[0]!==target.folder && !match[0].startsWith(target.folder+"/")) throw Error("Only edit "+target.folder);
+							if(name.endsWith(".LoadLevel")) await ensureClean(call);
+							if(/^EditorToolset\.(?:LevelToolset|ActorToolset)\.|^UnrealEd\./.test(name) && !name.endsWith(".LoadLevel")){
+								const current=await call("EditorToolset.LevelToolset.GetCurrentLevel",{});
+								if(!current.returnValue?.startsWith(target.folder+"/")) throw Error("Open a level inside "+target.folder+" first.");
+							}
+						}
+					}
+					value = await call(name,args);
+					if(name.endsWith(".CompileBlueprint") && value.returnValue?.some((m:string)=>/^error:/i.test(m))) throw Error(JSON.stringify(value));
 				}
 			} else throw Error("Unknown Unreal action");
 			const raw = typeof value === "string" ? value : JSON.stringify(value);
